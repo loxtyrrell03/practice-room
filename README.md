@@ -1,8 +1,10 @@
 # Practice Room
 
-An adaptive piano practice planner that connects your academic-year repertoire to the rooms you have actually booked.
+An adaptive practice notebook that connects your pieces to the rooms you have actually booked.
 
-The week-first view shows confirmed sessions, separate playing/study/rest time, and the next useful task. A session opens into focused instructions, an explicit start/pause/complete timer and a durable quick note. Repertoire, the year trajectory, a model-selectable coach and the practice journal stay close at hand.
+Today shows the next booking's tasks and a quick note for any piece. Repertoire offers a searchable list with each piece's current focus and next date; expand Preparation details for sections and its timeline. Plan shows confirmed sessions with separate playing, study and rest time.
+
+Add a piece with just its title. Composer, a practice focus, named movements or sections, and performance dates are optional. Edits preserve section identities and notes. Archive pieces to leave future plans, then restore them when needed; started work and history remain available. Unfinished edits stay on the device, and changes from another device are checked before saving.
 
 ## Booking-aware planning
 
@@ -26,8 +28,11 @@ The established phone address is https://lox-pc.tail89d19b.ts.net:10000/. Deploy
 ```powershell
 python -m unittest discover -s tests -v
 node --check app.js
-node --test tests/frontend_contract.test.cjs tests/gateway.test.mjs
+node --check notebook-ui.js
+node --test tests/frontend_contract.test.cjs tests/repertoire_ui.test.cjs tests/gateway.test.mjs
 node --check scripts/music-home-server.mjs
 ```
 
 Tests use small isolated fixtures. Live reservations and the user's coach history must not be used for test writes.
+
+For connected browser checks, run `python tests/preview_fixture.py --port 8997` (add `--empty` to start without pieces). It serves the real APIs with invented data in a disposable folder and starts no coach or booking worker. Stop with Ctrl+C or POST `/api/fixture/shutdown`; the temporary data is removed on exit.

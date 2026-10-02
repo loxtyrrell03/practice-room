@@ -115,6 +115,36 @@ try {Get-OwnedListener -Port 1 -Script 'C:\gateway.mjs' -Executable 'C:\node.exe
 Assert-True $rejected 'Substring script match was accepted'
 """)
 
+    def test_archived_processing_blocks_deployment_and_legacy_counts_remain_supported(self):
+        self.run_powershell(r"""
+$script:fixtureMeta=[pscustomobject]@{
+  coachRunning=$false
+  coachQueue=[pscustomobject]@{pending=0;processing=0}
+  practiceLogs=[pscustomobject]@{processingTotal=1;counts=[pscustomobject]@{processing=0}}
+}
+function Invoke-RestMethod {
+  param($Uri,$TimeoutSec)
+  if ($Uri -like '*/api/meta') {return $script:fixtureMeta}
+  if ($Uri -like '*/api/sessions') {return [pscustomobject]@{sessions=@()}}
+  throw 'Unexpected fixture request'
+}
+$failure=$null
+try {Assert-PlannerIdle} catch {$failure=$_}
+Assert-True ($failure -like '*Practice coach is active*') 'Archived processing was treated as idle'
+$script:fixtureMeta.practiceLogs.processingTotal=0
+Assert-PlannerIdle
+$script:fixtureMeta.practiceLogs=[pscustomobject]@{counts=[pscustomobject]@{processing=1}}
+$failure=$null
+try {Assert-PlannerIdle} catch {$failure=$_}
+Assert-True ($failure -like '*Practice coach is active*') 'Legacy processing count was ignored'
+$script:fixtureMeta.practiceLogs.counts.processing=0
+Assert-PlannerIdle
+$script:fixtureMeta.practiceLogs=[pscustomobject]@{}
+$failure=$null
+try {Assert-PlannerIdle} catch {$failure=$_}
+Assert-True ($failure -like '*activity could not be established*') 'Missing activity was treated as idle'
+""")
+
     def test_launch_failure_restores_files_and_restarts_previous_gateway(self):
         body = r"""
 $tempRoot=Join-Path $PSScriptRoot 'fixture'

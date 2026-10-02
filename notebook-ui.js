@@ -9,6 +9,10 @@ function activePieces() {
   return (state().pieces || []).filter(p => p.active !== false && p.status !== "retired");
 }
 function practicePiece(id) { return activePieces().find(p => p.id === id); }
+function availablePracticeScope(item) {
+  const p = practicePiece(item.pieceId);
+  return !!p && (!item.movementId || (p.movements || []).some(m => m.id === item.movementId));
+}
 function noteKey(choice = noteChoice) { return `${choice.pieceId}:${choice.movementId || ""}`; }
 function taskById(id) { return (notebook.tasks || []).find(t => t.id === id); }
 function stageById(id) { return (notebook.routes || []).flatMap(r => r.stages).find(s => s.id === id); }
@@ -32,10 +36,11 @@ function followupRow(t, compact=false) {
 }
 function renderPracticeList(date, rows, next) {
   const now = new Date();
-  const scheduled = rows.flatMap(s => (s.blocks || []).filter(b => ["playing", "study"].includes(b.kind) && ["planned", "active", "paused"].includes(b.status) && (new Date(b.end) > now || b.status !== "planned")).map(b => ({s,b})));
+  const currentSession = rows.find(s => (s.blocks || []).some(b => ["active", "paused"].includes(b.status))) || next;
+  const scheduled = (currentSession ? [currentSession] : []).flatMap(s => (s.blocks || []).filter(b => ["playing", "study"].includes(b.kind) && ["planned", "active", "paused"].includes(b.status) && (b.status !== "planned" || availablePracticeScope(b)) && (new Date(b.end) > now || b.status !== "planned")).map(b => ({s,b})));
   const preview = scheduled.slice(0, 4);
-  const tasks = (notebook.tasks || []).filter(t => t.status === "open" && t.notBefore <= date && practicePiece(t.pieceId));
-  const room = next ? `${clockLabel(next.start)}–${clockLabel(next.end)} · ${next.room}` : "";
+  const tasks = (notebook.tasks || []).filter(t => t.status === "open" && t.notBefore <= date && availablePracticeScope(t));
+  const room = currentSession && scheduled.length ? `${clockLabel(currentSession.start)}–${clockLabel(currentSession.end)} · ${currentSession.room}` : "";
   let html = `<div class="list-heading"><h2>${scheduled.length ? "Next up" : "Your practice"}</h2>${help("The list is guidance. Choose any piece and save notes at any time; room bookings only shape the scheduled time.", "About today's list")}</div>${room ? `<p class="room-line">${esc(room)}</p>` : ""}${notebookProblem()}`;
   if (preview.length) {
     const occurrences = new Map();
@@ -45,35 +50,39 @@ function renderPracticeList(date, rows, next) {
       const occurrence = occurrences.get(base) || 0; occurrences.set(base, occurrence+1);
       const viewId = `${base}:${occurrence}`;
       const target = t?.title || b.movement || p?.planning?.focus || "Continue the next section";
-      return `<details class="practice-item" data-practice-id="${esc(viewId)}" ${expandedPractice.has(viewId) ? "open" : ""}><summary><span><strong>${esc(p?.short || p?.title || b.title)}</strong><span>${esc(target)}</span></span><span class="task-duration">${fmt(b.mins)}<span class="expand-icon" aria-hidden="true">⌄</span></span></summary><div class="practice-item-body">${instructions(b)}<div class="task-actions">${canStart(s,b) || ["active","paused"].includes(b.status) ? button(b.status === "planned" ? "Start" : "Open session", `data-focus-session="${esc(s.id)}" data-focus-block="${esc(b.id)}"`) : ""}<button class="text-button" data-note-piece="${esc(b.pieceId)}" data-note-movement="${esc(b.movementId || "")}">Write a note</button></div>${t ? taskButtons(t) : ""}</div></details>`;
+      return `<details class="practice-item" data-practice-id="${esc(viewId)}" ${expandedPractice.has(viewId) ? "open" : ""}><summary><span><strong>${esc(p?.short || p?.title || b.title)}</strong><span>${esc(target)}</span></span><span class="task-duration">${fmt(b.mins)}<span class="expand-icon" aria-hidden="true">⌄</span></span></summary><div class="practice-item-body">${instructions(b)}<div class="task-actions">${canStart(s,b) || ["active","paused"].includes(b.status) ? button(b.status === "planned" ? "Start" : "Open session", `data-focus-session="${esc(s.id)}" data-focus-block="${esc(b.id)}"`) : ""}${availablePracticeScope(b) ? `<button class="text-button" data-note-piece="${esc(b.pieceId)}" data-note-movement="${esc(b.movementId || "")}">Write a note</button>` : ""}</div>${t ? taskButtons(t) : ""}</div></details>`;
     }).join("");
-    if (scheduled.length > 4) html += `<button class="text-button" data-switch="week">View all ${scheduled.length} planned tasks</button>`;
+    html += `<button class="text-button" data-open-session="${esc(currentSession.id)}">${scheduled.length > 4 ? `View all ${scheduled.length} tasks in this session` : "View session"}</button>`;
   } else if (tasks.length) html += tasks.slice(0,4).map(t => followupRow(t)).join("");
-  else html += `<p class="quiet-empty">Choose a piece and start where you need to.</p>`;
-  html += `<button class="button secondary choose-piece" data-choose-piece>Choose another piece</button>`;
+  else html += `<p class="quiet-empty">${activePieces().length ? "Choose a piece and start where you need to." : "Start with any piece you want to practise."}</p>`;
+  html += activePieces().length ? `<button class="button secondary choose-piece" data-choose-piece>Choose a piece</button>` : `<button class="button primary" data-add-piece>Add your first piece</button>`;
   $("todayContent").innerHTML = html;
 }
 
 function renderNotebook(force = false) {
   if (!$("notePiece")) return;
   const pieces = activePieces();
-  if (!pieces.some(p => p.id === noteChoice.pieceId)) noteChoice = {pieceId: pieces[0]?.id || "", movementId: ""};
-  const piece = practicePiece(noteChoice.pieceId);
   const editing = document.activeElement?.closest?.(".quick-notebook");
+  // Never relabel an in-progress draft when its piece is archived elsewhere.
+  if (!pieces.some(p => p.id === noteChoice.pieceId) && !editing && !noteSaving) noteChoice = {pieceId: pieces[0]?.id || "", movementId: ""};
+  const piece = practicePiece(noteChoice.pieceId);
   if (!editing && !noteSaving) {
-    $("notePiece").innerHTML = pieces.map(p => `<option value="${esc(p.id)}">${esc(p.short || p.title)}</option>`).join("");
+    $("notePiece").innerHTML = pieces.length ? pieces.map(p => `<option value="${esc(p.id)}">${esc(p.short || p.title)}</option>`).join("") : '<option value="">Add a piece to get started</option>';
+    $("notePiece").disabled = !pieces.length;
     $("notePiece").value = noteChoice.pieceId;
     renderMovementChoice(piece);
     restoreFreeDraft();
   }
+  $("freeNoteSave").disabled = !piece || noteSaving;
+  $("freeNoteText").disabled = $("freeNoteBars").disabled = !piece && !editing;
   const notes = notesForPiece(noteChoice.pieceId);
   $("pieceNotes").innerHTML = notes.length ? noteRows(notes) : '<p class="quiet-empty">No notes yet.</p>';
   const tasks = (notebook.tasks || []).filter(t => practicePiece(t.pieceId));
-  const open = tasks.filter(t => t.status === "open");
+  const open = tasks.filter(t => t.status === "open" && availablePracticeScope(t));
   const closed = tasks.filter(t => t.status !== "open");
   if ($("taskLibrary") && (force || !document.activeElement?.closest?.("#taskLibrary"))) $("taskLibrary").innerHTML = open.map(t => followupRow(t,true)).join("") +
     (closed.length ? `<details class="closed-tasks"><summary>Dismissed & improved (${closed.length})</summary>${closed.map(t => `<div class="closed-task"><span>${esc(t.title)}<small>${t.status === "resolved" ? "Improved" : "Dismissed"}</small></span><button class="text-button" data-task-state="open" data-task-id="${esc(t.id)}">Restore</button></div>`).join("")}</details>` : "") +
-    (!tasks.length ? '<p class="quiet-empty">Future work from your notes will appear here.</p>' : "");
+    (!open.length && !closed.length ? '<p class="quiet-empty">Future work from your notes will appear here.</p>' : "");
 }
 function renderMovementChoice(piece) {
   const movements = piece?.movements || [];
@@ -144,7 +153,7 @@ function timelineMonths() {
   return months;
 }
 function stageDetails(route, s) {
-  const taskList = (notebook.tasks || []).filter(t => t.pieceId === route.pieceId && t.status === "open" && (!t.movementId || s.movementIds.includes(t.movementId)));
+  const taskList = (notebook.tasks || []).filter(t => t.pieceId === route.pieceId && t.status === "open" && availablePracticeScope(t) && (!t.movementId || s.movementIds.includes(t.movementId)));
   const notes = notesForPiece(route.pieceId).filter(n => !n.movementId || s.movementIds.includes(n.movementId)).slice(0,3);
   return `<div class="stage-content"><div class="stage-goals"><div><h3>Goal</h3><p>${esc(s.focus)}</p></div><div><h3>Checkpoint</h3><p>${esc(s.checkpoint)}</p></div></div>${s.targets?.length ? `<details class="stage-movements"><summary>Movement priorities</summary>${s.targets.map(m => `<div><strong>${esc(m.title)}</strong><p>${esc(m.focus)}</p>${m.checkpoint ? `<p class="muted">Check: ${esc(m.checkpoint)}</p>` : ""}</div>`).join("")}</details>` : ""}${taskList.length ? `<details><summary>Related practice tasks (${taskList.length})</summary>${taskList.map(t => followupRow(t,true)).join("")}</details>` : ""}${notes.length ? `<details><summary>Recent notes</summary>${noteRows(notes)}</details>` : ""}<div class="task-actions"><button class="text-button" data-stage-edit="${esc(s.id)}">Edit stage</button><button class="text-button" data-note-piece="${esc(route.pieceId)}">Write a note</button></div></div>`;
 }
@@ -240,33 +249,158 @@ async function savePerformance(action = "save", restoreId = "") {
   } catch(e) { status.textContent = e.message; }
   finally { performanceBusy = false; $("performanceInputs").disabled = false; $("closePerformance").disabled = false; }
 }
+const PIECE_DRAFTS = "practice-room-piece-drafts-v1";
+let repertoireSearch = "", pieceEdit = null, pieceBusy = false, pieceRetry = null, archivedPiecesOpen = false;
+function repertoireWords(value) { return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []; }
+function nearRepertoireWord(query, word) {
+  if (word.includes(query)) return true;
+  if (query.length < 4 || Math.abs(query.length - word.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < query.length && j < word.length) {
+    if (query[i] === word[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (query.length >= word.length) i++;
+    if (word.length >= query.length) j++;
+  }
+  return edits + (i < query.length || j < word.length ? 1 : 0) <= 1;
+}
+function matchesRepertoire(piece, query) {
+  const words = repertoireWords([piece.title, piece.short, piece.composer, ...(piece.movements || []).map(m => m.title)].join(" "));
+  return repertoireWords(query).every(term => words.some(word => nearRepertoireWord(term, word)));
+}
+function pieceSectionRows() {
+  return [...document.querySelectorAll("[data-piece-section]")].map(row => ({id:row.dataset.pieceSection, title:row.querySelector("input").value}));
+}
+function renderPieceSectionRows(rows) {
+  $("pieceSections").innerHTML = rows.map((m, i) => `<div class="piece-section-row" data-piece-section="${esc(m.id)}"><label>Section ${i+1}<input value="${esc(m.title)}" maxlength="200" placeholder="e.g. Opening, II. Andante, Chorus" aria-label="Section ${i+1} name"></label><button class="text-button" type="button" data-remove-piece-section="${esc(m.id)}" aria-label="Remove section ${i+1}">Remove</button></div>`).join("");
+}
+function capturePieceDraft() {
+  if (!pieceEdit) return;
+  const all = readLocal(PIECE_DRAFTS, {});
+  all[pieceEdit.existing ? pieceEdit.id : "new"] = {edit:pieceEdit,retry:pieceRetry,title:$("pieceTitle").value,composer:$("pieceComposer").value,focus:$("pieceFocus").value,movements:pieceSectionRows()};
+  saveLocal(PIECE_DRAFTS, all);
+}
+function openPieceEditor(id = "") {
+  if (pieceBusy) return;
+  if (typeof repertoireError !== "undefined" && repertoireError && !docs[FILES.state]) { banner("Load your repertoire before adding or editing pieces. Use Retry to reconnect.", true); return; }
+  const p = activePieces().find(p => p.id === id);
+  if (id && !p) return;
+  const draft = readLocal(PIECE_DRAFTS, {})[id || "new"];
+  pieceEdit = draft?.edit || {id:p?.id || crypto.randomUUID(),expectedRevision:p?.revision || 0,existing:!!p};
+  pieceRetry = draft?.retry || null;
+  $("pieceHeading").textContent = p ? "Edit piece" : "Add piece";
+  $("savePiece").textContent = p ? "Save piece" : "Add piece";
+  $("pieceTitle").value = draft?.title ?? p?.title ?? "";
+  $("pieceComposer").value = draft?.composer ?? p?.composer ?? "";
+  $("pieceFocus").value = draft?.focus ?? p?.planning?.focus ?? "";
+  const sections = draft?.movements || p?.movements || [];
+  renderPieceSectionRows(sections);
+  $("pieceSectionsPanel").open = sections.length > 0;
+  $("archivePiece").hidden = !p;
+  $("reloadPiece").hidden = !p;
+  $("pieceReloadConfirm").hidden = true;
+  $("pieceArchiveConfirm").hidden = true;
+  $("pieceSectionRemoval").hidden = true;
+  $("pieceResult").textContent = draft ? "Your unfinished changes are kept here." : "";
+  $("pieceDialog").showModal();
+  $("pieceTitle").focus();
+}
+function repertoirePayload() {
+  const title = $("pieceTitle").value.trim();
+  if (!title) throw new Error("Enter a piece title.");
+  const movements = pieceSectionRows().map(m => ({...m,title:m.title.trim()}));
+  if (movements.some(m => !m.title)) throw new Error("Name each section, or remove the empty row.");
+  return {action:"save",id:pieceEdit.id,existing:pieceEdit.existing,expectedRevision:pieceEdit.expectedRevision,title,composer:$("pieceComposer").value.trim(),focus:$("pieceFocus").value.trim(),movements};
+}
+async function reloadSavedPiece() {
+  if (pieceBusy || !pieceEdit?.existing) return;
+  pieceBusy = true; $("pieceInputs").disabled = true; $("closePiece").disabled = true;
+  $("pieceResult").textContent = "Loading the saved piece…";
+  try {
+    const fresh = await ghGet(FILES.state);
+    const p = fresh.obj.pieces.find(p => p.id === pieceEdit.id && p.active !== false && p.status !== "retired");
+    if (!p) throw new Error("This piece is archived. Close the editor and restore it from Archived pieces first.");
+    docs[FILES.state] = fresh;
+    const drafts = readLocal(PIECE_DRAFTS, {}); delete drafts[pieceEdit.id]; saveLocal(PIECE_DRAFTS,drafts);
+    const id = pieceEdit.id; pieceBusy = false;
+    openPieceEditor(id);
+    $("pieceResult").textContent = "Latest saved version loaded.";
+  } catch (error) { $("pieceResult").textContent = `${error.message} Your draft is still kept.`; }
+  finally { pieceBusy = false; $("pieceInputs").disabled = false; $("closePiece").disabled = false; }
+}
+async function saveRepertoire(action = "save", restoreId = "") {
+  if (pieceBusy) return;
+  const status = restoreId ? $("repertoireResult") : $("pieceResult");
+  try {
+    const p = restoreId ? (state().pieces || []).find(p => p.id === restoreId) : pieceEdit;
+    const change = action === "save" ? repertoirePayload() : {action,id:p.id,expectedRevision:restoreId ? p.revision || 0 : p.expectedRevision};
+    const signature = JSON.stringify(change);
+    if (pieceRetry?.signature !== signature) pieceRetry = {signature,requestId:crypto.randomUUID()};
+    if (!restoreId) capturePieceDraft();
+    pieceBusy = true; $("pieceInputs").disabled = true; $("closePiece").disabled = true;
+    document.querySelectorAll("[data-piece-restore]").forEach(b => b.disabled = true);
+    status.textContent = action === "archive" ? "Archiving…" : action === "restore" ? "Restoring…" : "Saving…";
+    const result = await api("/api/preferences",{repertoire:{...change,requestId:pieceRetry.requestId}});
+    academic = result.academic;
+    // Reconcile the accepted write immediately; a slow or unavailable poll must not hide it.
+    const saved = result.repertoire.piece, pieces = state().pieces || [], index = pieces.findIndex(p => p.id === saved.id);
+    if (index < 0) pieces.push(saved); else pieces[index] = saved;
+    if (!docs[FILES.state]) docs[FILES.state] = {obj:{pieces}};
+    else docs[FILES.state].obj.pieces = pieces;
+    if (!restoreId) {
+      const drafts = readLocal(PIECE_DRAFTS, {}); delete drafts[pieceEdit.existing ? pieceEdit.id : "new"]; saveLocal(PIECE_DRAFTS,drafts);
+      if (action === "save" && !pieceEdit.existing) {
+        pieceFilter = "all"; repertoireSearch = "";
+        if ($("repertoireSearch")) $("repertoireSearch").value = "";
+      }
+      $("pieceDialog").close();
+    }
+    pieceRetry = null;
+    saveCache(); renderAll();
+    await refreshQuiet(true);
+    $("repertoireResult").textContent = action === "archive" ? "Piece archived. Restore it from Archived pieces below." : action === "restore" ? "Piece restored." : "Piece saved. Ready to practise.";
+    if (result.repertoire.planningWarning) $("repertoireResult").textContent += ` ${result.repertoire.planningWarning}`;
+    if (action === "save" && currentView !== "programme") switchView("programme");
+  } catch(error) { status.textContent = `${error.message}${restoreId ? " Try Restore again." : " Your changes are kept."}`; }
+  finally {
+    pieceBusy = false; $("pieceInputs").disabled = false; $("closePiece").disabled = false;
+    document.querySelectorAll("[data-piece-restore]").forEach(b => b.disabled = false);
+  }
+}
 function renderTimeline() {
   document.querySelectorAll?.("#pieces details[data-section-key]").forEach(el => {
     if (el.open) expandedSections.add(el.dataset.sectionKey); else expandedSections.delete(el.dataset.sectionKey);
   });
+  const archive = document.querySelector?.("#archivedPieces");
+  if (archive) archivedPiecesOpen = archive.open;
   const months = timelineMonths();
   const ds = sortedPerformances(deadlines());
   const filters = [...new Set(ds.map(d => d.month))];
   if (pieceFilter !== "all" && !filters.includes(pieceFilter)) pieceFilter = "all";
-  if ($("pieceFilters")) $("pieceFilters").innerHTML = [{id:"all",name:"All works"},...filters.map(m => ({id:m,name:dateLabel(m+"-01",{month:"short",year:"numeric"})}))].map(f => `<button class="chip ${pieceFilter === f.id ? "active" : ""}" data-filter="${esc(f.id)}">${esc(f.name)}</button>`).join("");
+  if ($("pieceFilters")) $("pieceFilters").innerHTML = filters.length ? [{id:"all",name:"All pieces"},...filters.map(m => ({id:m,name:dateLabel(m+"-01",{month:"short",year:"numeric"})}))].map(f => `<button class="chip ${pieceFilter === f.id ? "active" : ""}" data-filter="${esc(f.id)}" aria-pressed="${pieceFilter === f.id}">${esc(f.name)}</button>`).join("") : "";
   $("deadlineOverview").innerHTML = ds.filter(d => !performancePast(d)).slice(0,3).map((d,i) => `<button class="deadline-link" data-performance-edit="${esc(d.id)}"><span>${esc(deadlineName(d))}</span><strong>${esc(performanceDate(d))}</strong>${i === 0 ? '<small>Next deadline</small>' : ""}</button>`).join("") + '<button class="text-button" data-open-performances>All performances &amp; deadlines</button>';
   const routes = (notebook.routes || []).filter(r => pieceFilter === "all" || r.deadlineMonth === pieceFilter);
-  const pieces = activePieces().filter(p => routes.some(r => r.pieceId === p.id) || pieceFilter === "all");
+  const pieces = activePieces().filter(p => (routes.some(r => r.pieceId === p.id) || pieceFilter === "all") && matchesRepertoire(p,repertoireSearch));
   const monthHead = `<div class="timeline-header"><span>Piece / preparation stage</span><div class="month-grid" style="--months:${months.length}">${months.map(m => `<span>${esc(dateLabel(m+"-01",{month:"short"}))}</span>`).join("")}</div></div>`;
   const rows = pieces.map(p => {
     const ownRoutes = routes.filter(r => r.pieceId === p.id);
     const current = ownRoutes.flatMap(r => r.stages).find(s => s.startDate <= ukDate() && s.endDate >= ukDate());
-    const dueText = [...new Set(ownRoutes.map(r => dateLabel(r.deadlineMonth+"-01",{month:"short"})))].join(" / ");
-    return `<article class="timeline-piece ${expandedPieces.has(p.id) ? "piece-expanded" : ""}" data-timeline-piece="${esc(p.id)}"><div class="timeline-piece-title"><h2>${esc(p.short || p.title)}</h2><button class="piece-expand" data-piece-plan="${esc(p.id)}" aria-expanded="${expandedPieces.has(p.id)}" aria-controls="piece-plan-${esc(p.id)}">${esc(p.short || p.title)}<span aria-hidden="true">${expandedPieces.has(p.id) ? "−" : "+"}</span></button><div class="piece-actions"><button class="text-button" data-piece-dates="${esc(p.id)}">Dates${ownRoutes.length ? ` (${ownRoutes.length})` : ""}</button><button class="text-button" data-note-piece="${esc(p.id)}">Notes</button></div></div><p class="phone-route-summary">${esc([current?.title, dueText ? `Due ${dueText}` : "Date to confirm"].filter(Boolean).join(" · "))}</p><div class="piece-plan-body" id="piece-plan-${esc(p.id)}">${ownRoutes.length ? ownRoutes.map(route => {
+    const nextDate = ds.find(d => !performancePast(d) && d.pieceIds?.includes(p.id) && (!d.movementIdsByPiece?.[p.id] || d.movementIdsByPiece[p.id].some(id => (p.movements || []).some(m => m.id === id))));
+    const focus = p.planning?.focus || current?.focus || "Choose what you want to work on next.";
+    return `<article class="timeline-piece repertoire-card ${expandedPieces.has(p.id) ? "piece-expanded" : ""}" data-timeline-piece="${esc(p.id)}"><div class="timeline-piece-title"><div class="piece-identity"><h2>${esc(p.title || p.short)}</h2>${p.composer ? `<p class="piece-composer">${esc(p.composer)}</p>` : ""}</div><button class="text-button" data-piece-edit="${esc(p.id)}" aria-label="Edit ${esc(p.title || p.short)}">Edit</button></div><p class="piece-focus"><span>Current focus</span>${esc(focus)}</p><p class="piece-next-date">${nextDate ? `<span>Next date</span>${esc(deadlineName(nextDate))} · ${esc(performanceDate(nextDate))}` : "No performance date set"}</p><div class="piece-card-actions"><button class="button secondary" data-note-piece="${esc(p.id)}">Write a note</button><button class="text-button" data-piece-dates="${esc(p.id)}">${nextDate ? "Manage dates" : "Add a date"}</button><button class="text-button piece-plan-toggle" data-piece-plan="${esc(p.id)}" aria-expanded="${expandedPieces.has(p.id)}" aria-controls="piece-plan-${esc(p.id)}">Preparation details <span aria-hidden="true">${expandedPieces.has(p.id) ? "−" : "+"}</span></button></div><div class="piece-plan-body" id="piece-plan-${esc(p.id)}">${p.movements?.length ? `<div class="piece-section-summary"><h3>Movements &amp; sections</h3><ul>${p.movements.map(m => `<li><button class="text-button" data-note-piece="${esc(p.id)}" data-note-movement="${esc(m.id)}">${esc(m.title)}</button></li>`).join("")}</ul></div>` : ""}${ownRoutes.length ? monthHead + ownRoutes.map(route => {
       const bars = route.stages.map(s => {
         const start = Math.max(0, months.indexOf(s.startDate.slice(0,7))), end = Math.max(start, months.indexOf(s.endDate.slice(0,7)));
         const active = s.startDate <= ukDate() && s.endDate >= ukDate();
         return `<button class="stage-bar ${s.kind === "due" ? "due" : ""} ${active ? "current" : ""}" style="grid-column:${start+1}/${end+2}" data-stage-toggle="${esc(s.id)}" aria-expanded="${expandedStages.has(s.id)}" aria-controls="stage-${esc(s.id)}" aria-label="${esc(`${p.short || p.title}: ${s.title}, ${stageDate(s)}`)}">${esc(s.edited ? s.title : s.label)}<span aria-hidden="true">${expandedStages.has(s.id) ? "−" : "+"}</span></button>`;
       }).join("");
       return `<div class="timeline-lane"><span class="lane-scope"><button class="text-button performance-lane-title" data-performance-edit="${esc(route.deadlineId)}">${esc(route.deadlineLabel || "Performance")}</button><small>${esc(route.scope ? `Movements ${route.scope}` : "Whole work")}</small><small>${esc(route.deadlineDate ? dateLabel(route.deadlineDate,{day:"numeric",month:"short"}) : monthLabel(route.deadlineMonth))}</small></span><div class="month-grid stage-track" style="--months:${months.length}">${bars}</div></div><div class="stage-list">${route.stages.map(s => `<details id="stage-${esc(s.id)}" class="stage-detail" data-stage-id="${esc(s.id)}" ${expandedStages.has(s.id) ? "open" : ""}><summary><span>${esc(s.title)}</span><span>${esc(stageDate(s))}</span></summary>${stageDetails(route,s)}</details>`).join("")}</div>`;
-    }).join("") : `<p class="quiet-empty">Add a performance date to plan the stages.</p>`}</div></article>`;
+    }).join("") : `<p class="quiet-empty">Practise at your own pace. Add a date whenever you want a preparation timeline.</p>`}</div></article>`;
   }).join("");
-  $("pieces").innerHTML = notebookProblem() + (pieces.length ? monthHead+rows : '<p class="quiet-empty">No repertoire in this window.</p>');
+  const retired = (state().pieces || []).filter(p => (p.active === false || p.status === "retired") && matchesRepertoire(p,repertoireSearch));
+  const stateProblem = typeof repertoireError !== "undefined" && repertoireError ? `<div class="inline-error" role="status">${esc(repertoireError)} <button class="text-button" data-notebook-retry>Retry</button></div>` : "";
+  const empty = stateProblem ? "" : activePieces().length || repertoireSearch || pieceFilter !== "all" ? '<p class="quiet-empty">No matching pieces. Try another search or choose All pieces.</p>' : '<div class="repertoire-empty"><h2>What would you like to practise?</h2><p>Add any piece. A title is enough to get started.</p><button class="button primary" data-add-piece>Add your first piece</button></div>';
+  const archived = retired.length ? `<details id="archivedPieces" class="archived-pieces" ${archivedPiecesOpen ? "open" : ""}><summary>Archived pieces (${retired.length})</summary>${retired.map(p => `<div class="performance-row"><div><strong>${esc(p.title || p.short)}</strong>${p.composer ? `<small>${esc(p.composer)}</small>` : ""}</div><button class="text-button" data-piece-restore="${esc(p.id)}" ${pieceBusy ? "disabled" : ""}>Restore</button></div>`).join("")}</details>` : "";
+  $("pieces").innerHTML = stateProblem + notebookProblem() + (pieces.length ? rows : empty) + archived;
   document.querySelectorAll?.("#pieces .stage-content > details").forEach((el) => {
     const parent = el.closest("[data-stage-id]");
     const key = parent.dataset.stageId + ":" + el.querySelector("summary").textContent;
@@ -301,6 +435,20 @@ async function changeTaskState(id, status, control) {
   finally { control.disabled = false; }
 }
 function wireNotebook() {
+  $("repertoireSearch").addEventListener("input", () => { repertoireSearch = $("repertoireSearch").value; renderTimeline(); });
+  $("pieceForm").addEventListener("submit", e => { e.preventDefault(); saveRepertoire(); });
+  $("pieceForm").addEventListener("input",capturePieceDraft);
+  $("pieceDialog").addEventListener("cancel",e => { if (pieceBusy) e.preventDefault(); });
+  $("addPieceSection").addEventListener("click", () => {
+    const rows = pieceSectionRows(); rows.push({id:crypto.randomUUID(),title:""}); renderPieceSectionRows(rows);
+    $("pieceSectionsPanel").open = true; capturePieceDraft(); $("pieceSections").querySelector(".piece-section-row:last-child input").focus();
+  });
+  $("archivePiece").addEventListener("click", () => { $("pieceArchiveConfirm").hidden = false; });
+  $("keepPiece").addEventListener("click", () => { $("pieceArchiveConfirm").hidden = true; });
+  $("confirmArchivePiece").addEventListener("click", () => saveRepertoire("archive"));
+  $("reloadPiece").addEventListener("click", () => { $("pieceReloadConfirm").hidden = false; });
+  $("keepPieceDraft").addEventListener("click", () => { $("pieceReloadConfirm").hidden = true; });
+  $("confirmReloadPiece").addEventListener("click",reloadSavedPiece);
   $("addPerformance").addEventListener("click",() => openPerformanceEditor());
   $("performanceTiming").addEventListener("change",updatePerformanceTiming);
   $("performancePieces").addEventListener("change",e => {
@@ -339,6 +487,13 @@ function wireNotebook() {
   },true);
   document.addEventListener("click",e => {
     const t = e.target.closest("button"); if (!t) return;
+    if (t.hasAttribute("data-add-piece")) openPieceEditor();
+    if (t.dataset.pieceEdit) openPieceEditor(t.dataset.pieceEdit);
+    if (t.dataset.pieceRestore) saveRepertoire("restore",t.dataset.pieceRestore);
+    if (t.dataset.removePieceSection) {
+      const rows = pieceSectionRows().filter(m => m.id !== t.dataset.removePieceSection); renderPieceSectionRows(rows); capturePieceDraft();
+      $("pieceSectionRemoval").hidden = !pieceEdit.existing;
+    }
     if (t.hasAttribute("data-choose-piece")) {$("notePiece").focus(); $("notePiece").scrollIntoView({block:"center",behavior:"smooth"});}
     if (t.dataset.notePiece) chooseNotePiece(t.dataset.notePiece,t.dataset.noteMovement || "");
     if (t.dataset.taskEdit) openTaskEditor(t.dataset.taskEdit);

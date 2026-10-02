@@ -27,10 +27,12 @@ function Assert-SameProcess {
 
 function Assert-PlannerIdle {
   $meta = Invoke-RestMethod 'http://127.0.0.1:8977/api/meta' -TimeoutSec 3
-  if ($null -eq $meta.coachRunning -or $null -eq $meta.coachQueue.pending -or $null -eq $meta.coachQueue.processing -or $null -eq $meta.practiceLogs.counts.processing) {
+  $logProcessing = $meta.practiceLogs.processingTotal
+  if ($null -eq $logProcessing) { $logProcessing = $meta.practiceLogs.counts.processing }
+  if ($null -eq $meta.coachRunning -or $null -eq $meta.coachQueue.pending -or $null -eq $meta.coachQueue.processing -or $null -eq $logProcessing) {
     throw 'Planner activity could not be established; defer deployment.'
   }
-  if ($meta.coachRunning -or $meta.coachQueue.pending -or $meta.coachQueue.processing -or $meta.practiceLogs.counts.processing) { throw 'Practice coach is active; defer deployment.' }
+  if ($meta.coachRunning -or $meta.coachQueue.pending -or $meta.coachQueue.processing -or $logProcessing) { throw 'Practice coach is active; defer deployment.' }
   $sessions = Invoke-RestMethod 'http://127.0.0.1:8977/api/sessions' -TimeoutSec 3
   if ($null -eq $sessions.sessions) { throw 'Practice session state could not be established; defer deployment.' }
   if (@($sessions.sessions.blocks | Where-Object {$_.status -eq 'active'}).Count) { throw 'A practice timer is active; defer deployment.' }

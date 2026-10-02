@@ -1099,7 +1099,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   wireChrome();
   wireNotebook();
   await start();
-  switchView("today");
+  switchView(currentView);
   setInterval(() => {
     if (document.visibilityState === "visible") refreshQuiet();
   }, 25000);

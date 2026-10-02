@@ -2271,3 +2271,66 @@ textarea::placeholder, input::placeholder { color: #748091; opacity: 1; }
 
 .lane-scope { display: block; }
 .lane-scope small { display: block; margin: 3px 0 0; line-height: 1.5; }
+
+/* Piece-first repertoire: details stay available without dominating the list. */
+.repertoire-toolbar { display: flex; align-items: end; gap: 18px; margin-bottom: 16px; }
+.repertoire-toolbar .search-label { flex: 1; max-width: 540px; }
+.repertoire-toolbar input { width: 100%; }
+.repertoire-toolbar > .button { flex: none; }
+#repertoireResult:empty { display: none; }
+#pieceFilters:empty { display: none; }
+.repertoire-card { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); column-gap: 30px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 20px; margin-bottom: 12px; }
+.repertoire-card .timeline-piece-title { grid-column: 1/-1; margin-bottom: 8px; align-items: start; }
+.repertoire-card .piece-identity { min-width: 0; }
+.repertoire-card .timeline-piece-title h2 { display: block; font-size: 1.06rem; line-height: 1.45; overflow-wrap: anywhere; }
+.repertoire-card .timeline-piece-title > button { flex: none; min-height: 36px; }
+.piece-composer { color: var(--mut); font-size: .8rem; margin-top: 3px; }
+.piece-focus { font-size: .9rem; max-width: 80ch; }
+.piece-focus > span, .piece-next-date > span { display: block; font-size: .68rem; color: var(--mut); margin-bottom: 3px; }
+.piece-next-date { color: var(--mut); font-size: .79rem; margin: 0; align-self: start; }
+.piece-card-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 8px; }
+.piece-card-actions .button { padding: 8px 13px; font-size: .78rem; }
+.piece-card-actions .text-button { min-height: 38px; font-size: .77rem; }
+.piece-card-actions .piece-plan-toggle { margin-left: auto; }
+.piece-plan-toggle span { padding-left: 7px; }
+.repertoire-card:not(.piece-expanded) .piece-plan-body { display: none; }
+.repertoire-card .piece-plan-body { grid-column: 1/-1; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 18px; }
+.piece-section-summary { margin-bottom: 24px; }
+.piece-section-summary h3 { font-size: .78rem; color: var(--mut); }
+.piece-section-summary ul { display: flex; gap: 6px 18px; flex-wrap: wrap; list-style: none; padding: 0; margin: 8px 0; }
+.piece-section-summary button { text-align: left; white-space: normal; font-size: .8rem; }
+.repertoire-dates, .archived-pieces { margin: 24px 0; border-top: 1px solid var(--line); padding-top: 18px; }
+.repertoire-dates > summary, .archived-pieces > summary { cursor: pointer; color: var(--ink2); font-size: .88rem; }
+.repertoire-dates .deadline-overview { margin: 20px 0 8px; }
+.repertoire-empty { padding: 30px 0; }
+.repertoire-empty h2 { font-size: 1.15rem; }
+.repertoire-empty p { margin: 10px 0 18px; color: var(--mut); }
+.piece-dialog { width: min(580px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.piece-dialog h2 { font-size: 1.2rem; }
+.piece-dialog #pieceInputs { border: 0; padding: 0; margin: 0; min-width: 0; }
+.piece-dialog input { width: 100%; min-width: 0; }
+.piece-sections-editor { margin: 20px 0; }
+.piece-sections-editor > summary { font-size: .82rem; cursor: pointer; }
+.piece-sections-editor > p { margin: 10px 0; }
+.piece-section-row { display: flex; gap: 14px; align-items: end; margin: 14px 0; }
+.piece-section-row label { flex: 1; min-width: 0; }
+.piece-section-row input { margin-top: 6px; }
+.piece-section-row > button { flex: none; min-height: 44px; font-size: .76rem; }
+.piece-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.piece-editor-actions .text-button { font-size: .8rem; }
+.piece-reload { font-size: .75rem; margin-top: 15px; }
+.piece-archive-confirm { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 20px; font-size: .83rem; }
+.piece-archive-confirm .text-button { margin: 10px; }
+@media(max-width:760px) {
+  .repertoire-toolbar { gap: 10px; }
+  .repertoire-toolbar .button { font-size: .76rem; padding: 11px 13px; }
+  .repertoire-toolbar .search-label { min-width: 0; font-size: .75rem; }
+  .repertoire-toolbar input { font-size: 16px; }
+  .repertoire-card { display: block; padding: 17px 16px; }
+  .piece-next-date { margin-top: 12px; }
+  .repertoire-card .timeline-piece-title { gap: 12px; }
+  .repertoire-card .timeline-piece-title h2 { font-size: .98rem; }
+  .piece-card-actions { gap: 7px 16px; }
+  .piece-card-actions .piece-plan-toggle { flex-basis: 100%; margin: 0; text-align: left; }
+  .piece-dialog { padding: 22px 18px; }
+}

@@ -21,7 +21,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="app.css?v=42" />
+    <link rel="stylesheet" href="app.css?v=43" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -132,20 +132,22 @@
       <section id="view-programme" class="view" hidden>
         <div class="page-heading">
           <div>
-            <div class="eyebrow">2026–27</div>
-            <h1>The year at a glance</h1>
+            <div class="eyebrow">Repertoire</div>
+            <h1>Your pieces</h1>
           </div>
           <button
             class="help-button"
-            data-help="These are preparation targets, not measured progress. Expand a stage for its goals and checkpoint. Exact performance dates stay unconfirmed until you set them."
-            aria-label="About the preparation timeline"
+            data-help="Add any piece, with optional sections and a focus. Performance dates are optional; add one when you want a preparation timeline."
+            aria-label="About your repertoire"
           >
             ?
           </button>
         </div>
-        <div id="deadlineOverview" class="deadline-overview"></div>
+        <div class="repertoire-toolbar"><label class="search-label">Find a piece<input type="search" id="repertoireSearch" placeholder="Title, composer or section" autocomplete="off"></label><button class="button primary" data-add-piece>Add piece</button></div>
+        <p id="repertoireResult" class="inline-status" role="status"></p>
         <div class="filter-row" id="pieceFilters"></div>
-        <div id="pieces" class="pieces"></div>
+        <div id="pieces" class="pieces"><p class="quiet-empty" role="status">Loading your pieces…</p></div>
+        <details class="repertoire-dates"><summary>Performances &amp; deadlines</summary><div id="deadlineOverview" class="deadline-overview"></div></details>
       </section>
       <!-- COACH -->
       <section id="view-coach" class="view" hidden>
@@ -271,6 +273,22 @@
         <div id="entries"></div>
       </section>
     </main>
+    <dialog id="pieceDialog" class="settings-dialog piece-dialog" aria-labelledby="pieceHeading">
+      <div class="dialog-heading"><h2 id="pieceHeading">Add piece</h2><button id="closePiece" class="icon-button" data-close="pieceDialog" aria-label="Close piece editor">×</button></div>
+      <form id="pieceForm">
+        <fieldset id="pieceInputs">
+          <label class="field">Piece title<input id="pieceTitle" maxlength="200" required placeholder="Any piece you want to practise" autocomplete="off"></label>
+          <label class="field">Composer <span class="muted">(optional)</span><input id="pieceComposer" maxlength="200" autocomplete="off"></label>
+          <label class="field">Current focus <span class="muted">(optional)</span><textarea id="pieceFocus" maxlength="2000" rows="2" placeholder="What would you like to work on next?"></textarea></label>
+          <details id="pieceSectionsPanel" class="piece-sections-editor"><summary>Movements or sections <span class="muted">(optional)</span></summary><p class="muted small">Use any names: movements, verses, passages or whole sections.</p><div id="pieceSections"></div><button id="addPieceSection" class="text-button" type="button">Add section</button><p id="pieceSectionRemoval" class="small" hidden>Removed sections leave future planning. Their notes and practice history are kept.</p></details>
+          <div class="piece-editor-actions"><button id="savePiece" class="button primary" type="submit">Add piece</button><button id="archivePiece" class="text-button" type="button" hidden>Archive piece</button></div>
+          <button id="reloadPiece" class="text-button piece-reload" type="button" hidden>Reload saved piece</button>
+          <div id="pieceReloadConfirm" class="piece-archive-confirm" hidden><p>Discard your unsaved changes and load the latest saved piece? This cannot undo changes already saved on another device.</p><button id="confirmReloadPiece" class="button secondary" type="button">Discard draft and reload</button><button id="keepPieceDraft" class="text-button" type="button">Keep my draft</button></div>
+          <div id="pieceArchiveConfirm" class="piece-archive-confirm" hidden><p>Archive this piece? It will leave future plans. Your notes and practice history are kept, and you can restore it later.</p><button id="confirmArchivePiece" class="button secondary" type="button">Archive piece</button><button id="keepPiece" class="text-button" type="button">Keep practising</button></div>
+        </fieldset>
+        <p id="pieceResult" class="inline-status" role="status"></p>
+      </form>
+    </dialog>
     <dialog id="performanceListDialog" class="settings-dialog performance-dialog">
       <div class="dialog-heading"><h2 id="performanceListTitle">Performances</h2><button class="icon-button" data-close="performanceListDialog" aria-label="Close performances">×</button></div>
       <div id="performanceList"></div>
@@ -430,7 +448,7 @@
       </button>
       <p id="helpText"></p>
     </div>
-    <script src="app.js?v=42"></script>
-    <script src="notebook-ui.js?v=42"></script>
+    <script src="app.js?v=43"></script>
+    <script src="notebook-ui.js?v=43"></script>
   </body>
 </html>
