@@ -220,6 +220,36 @@ Assert-True $rejected 'A replacement process was accepted'
 Assert-True ($script:stops -eq 0) 'A replacement process was stopped'
 """)
 
+    def test_child_disappearing_between_listener_and_process_inspection_is_rechecked(self):
+        self.run_powershell(r"""
+$original=[pscustomobject]@{ProcessId=123;CreationDate=[datetime]'2026-09-22';CommandLine='python server.py'}
+$script:stops=0
+function Stop-OwnedProcess {$script:stops++}
+function Assert-PlannerIdle {throw 'An exited child cannot have an idle check'}
+function Get-NetTCPConnection {
+  $script:listenerReads++
+  if ($script:listenerReads -eq 1) {return [pscustomobject]@{LocalPort=8977;LocalAddress='127.0.0.1';OwningProcess=123}}
+  if ($script:queryFails) {throw 'Cannot establish current listeners'}
+  return $script:afterListeners
+}
+function Get-CimInstance {
+  $script:processReads++
+  if ($script:processReads -eq 1) {return $null}
+  return $script:afterOriginal
+}
+foreach ($case in @('exited','original-live','successor','listener-read-failed')) {
+  $script:listenerReads=0; $script:processReads=0; $script:afterOriginal=$null
+  $script:afterListeners=@(); $script:queryFails=$false
+  if ($case -eq 'original-live') {$script:afterOriginal=$original}
+  if ($case -eq 'successor') {$script:afterListeners=@([pscustomobject]@{LocalPort=8977;LocalAddress='127.0.0.1';OwningProcess=456})}
+  if ($case -eq 'listener-read-failed') {$script:queryFails=$true}
+  $rejected=$false
+  try {Stop-RemainingPlanner -Expected $original -Script 'server.py' -Executable 'python'} catch {$rejected=$true}
+  Assert-True ($rejected -eq ($case -ne 'exited')) "Incorrect disappearing-child result: $case"
+}
+Assert-True ($script:stops -eq 0) 'An exited child or successor caused a process stop'
+""")
+
 
 if __name__ == "__main__":
     unittest.main()

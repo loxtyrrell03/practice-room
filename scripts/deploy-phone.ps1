@@ -13,7 +13,8 @@ function Get-OwnedListener {
   $escaped = [regex]::Escape($Script)
   $argumentPattern = '(?:^|\s)(?:"' + $escaped + '"|' + $escaped + ')(?=\s|$)'
   if (!$candidate -or $candidate.ExecutablePath -ine $Executable -or $candidate.CommandLine -notmatch $argumentPattern) {
-    throw "Port $Port belongs to an unexpected process; it will not be stopped."
+    $identityFailure = if (!$candidate) { 'listener process exited during inspection' } elseif ($candidate.ExecutablePath -ine $Executable) { 'executable identity differs' } else { 'script argument differs' }
+    throw "Port $Port belongs to an unexpected process; it will not be stopped (PID $($listeners[0].OwningProcess): $identityFailure)."
   }
   return $candidate
 }
@@ -68,7 +69,18 @@ function Stop-RemainingPlanner {
   param($Expected, [string]$Script, [string]$Executable)
   # Some Windows launchers tie the Python child to the gateway's lifetime.
   # Only accept an absent listener when the original process also exited.
-  $remaining = Get-OwnedListener -Port 8977 -Script $Script -Executable $Executable -AllowAbsent
+  try {
+    $remaining = Get-OwnedListener -Port 8977 -Script $Script -Executable $Executable -AllowAbsent
+  } catch {
+    $inspectionError = $_
+    # The TCP snapshot can outlive the child between listener and process
+    # inspection. Confirm both its exit and a now-empty port before proceeding.
+    $original = Get-CimInstance Win32_Process -Filter "ProcessId=$($Expected.ProcessId)" -ErrorAction Stop
+    if ($original -and $original.CreationDate -eq $Expected.CreationDate) { throw $inspectionError }
+    $remainingListeners = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object {$_.LocalPort -eq 8977})
+    if ($remainingListeners.Count) { throw $inspectionError }
+    return
+  }
   if (!$remaining) {
     $original = Get-CimInstance Win32_Process -Filter "ProcessId=$($Expected.ProcessId)"
     if ($original -and $original.CreationDate -eq $Expected.CreationDate) {
