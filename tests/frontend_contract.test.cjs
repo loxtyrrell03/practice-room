@@ -481,3 +481,52 @@ test('a performance save refresh waits out an earlier poll then reads the new st
   assert.equal(run('reads'),2);
   assert.equal(run('refreshing'),false);
 });
+
+test('opening a planned session selects its actual day and week',()=>{
+  const {run}=fixture();
+  run(`sessionsDoc.sessions=[{id:'chosen',date:'2027-03-18',bookingStatus:'confirmed'},
+    {id:'removed',date:'2027-04-01',bookingStatus:'cancelled'}];
+    switchView=v=>currentView=v;renderWeek=()=>{};openPlannedSession('chosen');`);
+  assert.equal(run('selectedSessionId'),'chosen');
+  assert.equal(run('selectedDate'),'2027-03-18');
+  assert.equal(run('weekStart'),'2027-03-15');
+  assert.equal(run('currentView'),'week');
+  run("openPlannedSession('removed')");
+  assert.equal(run('selectedSessionId'),'chosen');
+});
+
+test('partial startup failure keeps newly loaded repertoire instead of reverting it to cache',async()=>{
+  const {run,storage}=fixture();
+  storage.set('practice-room-academic-cache-v1',JSON.stringify({
+    docs:{'data/state.json':{obj:{pieces:[{id:'cached',title:'Cached piece'}]}}}
+  }));
+  run(`banner=()=>{};restoreTimer=()=>{};renderAll=()=>{};
+    loadAll=async()=>{docs[FILES.state]={obj:{pieces:[{id:'fresh',title:'Fresh piece'}]}};
+    throw new Error('Bookings unavailable');};`);
+  await run('start()');
+  assert.equal(run('state().pieces[0].id'),'fresh');
+  assert.equal(run('offline'),true);
+});
+
+test('failed repertoire read retains pieces and marks them as saved data',async()=>{
+  const {run}=fixture();
+  run(`docs[FILES.state]={obj:{pieces:[{id:'kept',title:'Kept piece'}]}};
+    api=async path=>path==='/api/sessions'?{sessions:[],sync:{status:'current'}}:{};
+    ghGet=async path=>{if(path===FILES.state)throw new Error('Cannot read pieces');return {obj:{}};};
+    saveCache=()=>{};configureCoachModels=()=>{};`);
+  await run('loadAll()');
+  assert.equal(run('state().pieces[0].id'),'kept');
+  assert.match(run('repertoireError'),/could not be refreshed/);
+});
+
+test('preparation summary follows current programme and does not invent fixed deadlines',()=>{
+  const {run,elements}=fixture();
+  elements.yearRoute={};
+  run(`academic={phases:[{title:'Current programme'}]};
+    docs[FILES.weekly]={obj:{phases:[{title:'Old programme'}]}};renderYear();`);
+  assert.match(elements.yearRoute.innerHTML,/Current programme/);
+  assert.doesNotMatch(elements.yearRoute.innerHTML,/Old programme/);
+  run('academic={phases:[]};renderYear()');
+  assert.match(elements.yearRoute.innerHTML,/without a deadline/);
+  assert.doesNotMatch(elements.yearRoute.innerHTML,/February|May/);
+});

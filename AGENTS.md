@@ -138,3 +138,7 @@ Importance is an event setting, not a current practice rank. The earlier additiv
 
 
 Version 42 is deployed on the existing phone route. The connected rendered overview identifies the nearer assessment as the next deadline and no longer presents static importance as a current practice rank. The urgency correction passed 62 focused Python tests, 20 frontend checks and the gateway test, including a real allocation comparison with equal workloads. Deployment preserved existing routes and unrelated services. Booking freshness guards remain authoritative: a stale agenda retains its previous plan until fresh booking evidence arrives.
+
+### Flexible planning reliability - 2 October 2026
+
+Initial loading primes the saved snapshot before fetching fresh data; a partial booking failure must never replace newly fetched repertoire with an older cache. A failed repertoire read retains known pieces and exposes `repertoireError`, rather than implying an empty repertoire. `data-open-session` selects the exact session date/week before opening Plan. Preparation summary prefers the current academic contract and has no fixed February/May assumption. These changes passed 24 frontend contract tests; coordinated interface and backend deployment follows separately.

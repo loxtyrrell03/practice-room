@@ -14,7 +14,8 @@ const $ = (id) => document.getElementById(id);
 let cfg = { name: "you" },
   docs = {},
   sessionsDoc = { sessions: [], days: [], sync: { status: "unavailable" } },
-  academic = {};
+  academic = {},
+  repertoireError = "";
 let currentView = "today",
   selectedDate = null,
   selectedSessionId = null,
@@ -261,9 +262,11 @@ async function loadAll() {
     ghGet(FILES.weekly),
     api("/api/notebook"),
   ]);
-  if (results[0].status === "rejected") throw results[0].reason;
-  sessionsDoc = results[0].value;
+  if (results[0].status === "fulfilled") sessionsDoc = results[0].value;
   academic = results[1].status === "fulfilled" ? results[1].value : academic;
+  repertoireError = results[2].status === "rejected"
+    ? "Your pieces could not be refreshed. Showing the last saved repertoire."
+    : "";
   [FILES.state, FILES.chat, FILES.journal, FILES.spots, FILES.obs].forEach(
     (file, i) => {
       if (results[i + 2].status === "fulfilled")
@@ -282,21 +285,22 @@ async function loadAll() {
     coachActivity = meta.coachActivity || coachActivity;
     configureCoachModels(meta);
   }
+  if (results[0].status === "rejected") throw results[0].reason;
   offline = false;
   saveCache();
 }
 async function start() {
   banner("");
+  const cache = readLocal(CACHE_KEY, null);
+  if (cache) {
+    docs = cache.docs || {};
+    sessionsDoc = cache.sessionsDoc || sessionsDoc;
+    academic = cache.academic || {};
+    notebook = cache.notebook || notebook;
+  }
   try {
     await loadAll();
   } catch (e) {
-    const cache = readLocal(CACHE_KEY, null);
-    if (cache) {
-      docs = cache.docs || {};
-      sessionsDoc = cache.sessionsDoc || sessionsDoc;
-      academic = cache.academic || {};
-      notebook = cache.notebook || notebook;
-    }
     offline = true;
     banner(
       "Cannot reach Practice Room. Showing the last saved plan; your drafts are kept on this device.",
@@ -376,6 +380,16 @@ function switchView(v) {
     scrollThread();
   }
   if (v === "today") renderToday();
+}
+function openPlannedSession(id) {
+  const session = visibleSessions().find(s => s.id === id);
+  if (!session) return;
+  selectedSessionId = session.id;
+  selectedDate = session.date;
+  weekStart = monday(session.date);
+  switchView("week");
+  renderWeek();
+  if (window.innerWidth < 760) $("sessionDetail").scrollIntoView({block: "start", behavior: "smooth"});
 }
 function renderAll() {
   const editingNote = document.activeElement?.closest(".note-control");
@@ -562,7 +576,7 @@ function wireNotes(root) {
         block = session?.blocks.find((b) => b.id === id);
       try {
         if (!block) throw new Error("This block changed. Your draft is kept.");
-        const start = state().startDate || "2026-09-22";
+        const start = academic.startDate || state().startDate || session.date;
         const day =
           Math.floor((dateObj(session.date) - dateObj(start)) / 86400000) + 1;
         const result = await api("/api/observations", {
@@ -740,9 +754,9 @@ function renderProgramme() {
 }
 function renderYear() {
   const phases =
-    docs[FILES.weekly]?.obj?.phases ||
     academic.chronology ||
     academic.phases ||
+    docs[FILES.weekly]?.obj?.phases ||
     [];
   $("yearRoute").innerHTML = phases.length
     ? phases
@@ -751,7 +765,7 @@ function renderYear() {
             `<section class="route-phase"><div class="eyebrow">${esc(p.window || p.period || p.month || p.label || "")}</div><h3>${esc(p.title || "Next stage")}</h3><p>${esc(p.headline || p.description || "")}</p>${Array.isArray(p.goals) ? `<ul>${p.goals.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}${p.gate?.criteria ? `<div class="route-gate"><strong>${esc(p.gate.label || "Next checkpoint")}</strong><ul>${p.gate.criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>` : ""}</section>`,
         )
         .join("")
-    : '<p class="muted">Your year chronology is loading. February and May remain planning windows until exact dates are confirmed.</p>';
+    : '<p class="muted">Preparation stages appear with your pieces when you add a performance date. You can practise without a deadline.</p>';
 }
 function renderJournal() {
   const q = ($("journalSearch").value || "").toLowerCase();
@@ -987,6 +1001,7 @@ function wireChrome() {
     const t = e.target.closest("button,a");
     if (!t) return;
     if (t.dataset.switch) switchView(t.dataset.switch);
+    if (t.dataset.openSession) openPlannedSession(t.dataset.openSession);
     if (t.dataset.date) {
       selectedDate = t.dataset.date;
       renderWeek();
