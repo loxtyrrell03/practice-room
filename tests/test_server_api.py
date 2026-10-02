@@ -95,6 +95,29 @@ class ObservationApiTests(unittest.TestCase):
         self.assertEqual(409, status)
         self.assertIn("durable server workflow", result["error"])
 
+    def test_generic_state_write_cannot_erase_revisioned_repertoire_and_remains_readable(self):
+        path = self.data / "data/state.json"
+        original = json.dumps({
+            "pieces": [{"id": "saved-piece", "title": "Saved piece", "revision": 2,
+                        "active": False, "status": "retired"}],
+            "repertoireRequests": {"accepted-edit": {"pieceId": "saved-piece", "signature": "receipt"}},
+        }, indent=2) + "\n"
+        path.write_text(original, encoding="utf-8")
+        original_bytes = path.read_bytes()
+
+        for alias in ("data/state.json", "data/./state.json"):
+            with self.subTest(path=alias):
+                status, result = self.request("POST", "/api/file", {
+                    "path": alias, "content": '{"pieces":[]}\n',
+                })
+                self.assertEqual(409, status)
+                self.assertIn("durable server workflow", result["error"])
+                self.assertEqual(original_bytes, path.read_bytes())
+
+        status, result = self.request("GET", "/api/file?path=data/state.json")
+        self.assertEqual(200, status)
+        self.assertEqual(original, result["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

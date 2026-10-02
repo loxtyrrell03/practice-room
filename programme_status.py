@@ -21,6 +21,8 @@ def validate_programme_statuses(state: dict) -> None:
         return
 
     for piece in pieces:
+        if isinstance(piece, dict) and (piece.get("active") is False or piece.get("status") == "retired"):
+            continue
         if not isinstance(piece, dict) or not piece.get("id"):
             raise ProgrammeStatusError("every programme piece needs an id")
         label = f"programme piece {piece['id']}"

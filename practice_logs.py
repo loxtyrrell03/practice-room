@@ -21,6 +21,7 @@ import uuid
 from datetime import date, datetime, time as clock_time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from repertoire_editor import prepare_coach_repertoire
 
 
 SCHEMA_VERSION = 3
@@ -455,7 +456,8 @@ class ObservationPipeline:
             raise PipelineError("Programme startDate must be a valid calendar date") from exc
         pieces = state.get("pieces")
         active_ids = (
-            {piece.get("id") for piece in pieces if isinstance(piece, dict)}
+            {piece.get("id") for piece in pieces if isinstance(piece, dict)
+             and piece.get("active") is not False and piece.get("status") != "retired"}
             if isinstance(pieces, list) else None
         )
         current = []
@@ -786,6 +788,12 @@ class ObservationPipeline:
             for forbidden in ("data/chat.json", "data/journal.json"):
                 if read_text(stage / forbidden, "") != baseline[forbidden]:
                     raise PipelineError(f"daily processing must not change {forbidden}")
+        else:
+            original = json.loads(baseline["data/state.json"])
+            staged = json.loads(read_text(stage / "data/state.json"))
+            guarded = prepare_coach_repertoire(original, copy.deepcopy(staged))
+            if guarded != staged:
+                atomic_write_json(stage / "data/state.json", guarded)
         targets = DAILY_OUTPUTS if batch["source"] == "daily" else COACH_OUTPUTS
         for rel in targets:
             text = read_text(stage / rel, "")
@@ -815,6 +823,8 @@ class ObservationPipeline:
         merged = copy.deepcopy(current)
         for piece in merged["pieces"]:
             if not isinstance(piece, dict):
+                continue
+            if piece.get("active") is False or piece.get("status") == "retired":
                 continue
             staged_piece = staged_by_id.get(piece.get("id"))
             if not staged_piece:

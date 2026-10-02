@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 from coach_models import LEGACY_SELECTION, normalize_selection
+from repertoire_editor import prepare_coach_repertoire, protect_live_repertoire
 
 
 PERMANENT_ERROR_MARKERS = (
@@ -577,9 +578,9 @@ class CoachQueue:
             if rel == "data/state.json":
                 before_state = json.loads(before)
                 after_state = json.loads(after)
-                guarded_state = _preserve_completed_blocks(
+                guarded_state = prepare_coach_repertoire(before_state, _preserve_completed_blocks(
                     before_state, after_state
-                )
+                ))
                 after = (
                     json.dumps(guarded_state, indent=2, ensure_ascii=False) + "\n"
                 )
@@ -627,6 +628,7 @@ class CoachQueue:
                             base_obj, result_obj, current_obj
                         )
                     if rel == "data/state.json":
+                        merged_obj = protect_live_repertoire(base_obj, current_obj, merged_obj)
                         merged_obj = _preserve_completed_blocks(
                             current_obj, merged_obj
                         )

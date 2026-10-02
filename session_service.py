@@ -13,6 +13,7 @@ from asimut_bookings import BookingImporter
 from practice_logs import atomic_write_json
 from practice_notebook import PracticeNotebook, preparation_routes
 from performance_deadlines import update_performance
+from repertoire_editor import update_repertoire
 
 YEAR = "data/academic-year.json"
 SESSIONS = "data/sessions.json"
@@ -84,7 +85,7 @@ def validate_academic_year(academic, state=None):
                 raise ValueError("Deadline movement identities must be distinct.")
             if state is not None:
                 piece = next(p for p in state["pieces"] if p.get("id") == pid)
-                known = {m.get("id") for m in piece.get("movements", []) if isinstance(m, dict)}
+                known = {m.get("id") for m in piece.get("movements", []) + piece.get("archivedMovements", []) if isinstance(m, dict)}
                 if not set(movement_ids) <= known:
                     raise ValueError("A deadline refers to an unknown movement.")
     limits = academic.get("sessionLimits", {})
@@ -96,12 +97,28 @@ def validate_planning_state(state):
     """Keep coach scheduling fields typed; tolerate legacy pieces without them."""
     if not isinstance(state, dict) or not isinstance(state.get("pieces"), list):
         raise ValueError("Practice state needs a pieces list.")
+    piece_ids = set()
     for piece in state["pieces"]:
         if not isinstance(piece, dict):
             raise ValueError("Every piece must be an object.")
+        pid = piece.get("id")
+        if not isinstance(pid, str) or not pid.strip() or pid in piece_ids:
+            raise ValueError("Every piece needs a distinct identity.")
+        piece_ids.add(pid)
+        if type(piece.get("revision", 0)) is not int or piece.get("revision", 0) < 0:
+            raise ValueError("Invalid piece revision.")
         movements = piece.get("movements") or []
         if not isinstance(movements, list) or any(not isinstance(m, dict) for m in movements):
             raise ValueError("Piece movements must be objects in a list.")
+        archived = piece.get("archivedMovements") or []
+        if not isinstance(archived, list) or any(not isinstance(m, dict) for m in archived):
+            raise ValueError("Archived movements must be objects in a list.")
+        movement_ids = set()
+        for movement in movements + archived:
+            mid = movement.get("id")
+            if not isinstance(mid, str) or not mid.strip() or mid in movement_ids:
+                raise ValueError("Every section needs a distinct identity within its piece.")
+            movement_ids.add(mid)
         movement_weights = []
         for item in [piece, *movements]:
             plan = item.get("planning")
@@ -257,6 +274,23 @@ class SessionService:
     def preferences(self, payload):
         with self.lock:
             academic = self.year()
+            if "repertoire" in payload:
+                if set(payload) != {"repertoire"}:
+                    raise ValueError("Save repertoire separately from practice settings or performances.")
+                state = read(self.root / "data/state.json", {})
+                validate_planning_state(state)
+                result = update_repertoire(state, payload["repertoire"])
+                validate_planning_state(state)
+                validate_academic_year(academic, state)
+                atomic_write_json(self.root / "data/state.json", state)
+                try:
+                    self._plan(force=True)
+                except Exception:
+                    # The edit and receipt are already durable; never report a
+                    # failed save merely because the follow-up plan needs retry.
+                    self.last_error = "Repertoire saved. The practice plan will refresh when planning is available."
+                    result["planningWarning"] = self.last_error
+                return {"academic": academic, "repertoire": result}
             if "performance" in payload:
                 update_performance(academic, payload["performance"])
             target = payload.get("dailyTargetMinutes")

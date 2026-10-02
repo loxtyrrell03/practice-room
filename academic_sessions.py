@@ -86,7 +86,7 @@ def _candidates(state, now, academic=None):
             items.append({"key": f"{piece['id']}:{movement.get('id') or ''}",
                           "piece": piece, "movement": movement,
                           "weight": weight,
-                          "kind": "study" if plan.get("offBench") or piece.get("id") == "lecture-recital" else "playing",
+                          "kind": "study" if plan.get("offBench") else "playing",
                           "focus": mp.get("focus") or plan.get("focus"),
                           "passTest": mp.get("passTest") or plan.get("passTest")})
     return items
@@ -204,8 +204,6 @@ def reconcile(snapshot, state, academic, previous=None, spots=None, *, now=None,
                             "observedAt": snapshot.get("observedAt"), "coveredDates": sorted(covered)}
         return previous
     candidates = _candidates(state, now, academic)
-    if not candidates:
-        return {**previous, "sync": {"status": "unavailable", "message": "Add repertoire before planning sessions."}}
     signature = fingerprint({"bookings": rows, "conflicts": snapshot.get("conflicts"), "covered": sorted(covered),
                              "pieces": state.get("pieces"), "coachBlocks": state.get("blocks"), "academic": academic,
                              "spots": spots, "tasks": tasks, "routes": routes, "minute": now.strftime("%Y-%m-%dT%H:%M"), "lastAction": previous.get("lastActionAt")})
@@ -291,6 +289,10 @@ def reconcile(snapshot, state, academic, previous=None, spots=None, *, now=None,
         if started_conflict:
             session.update(notice="Booking or available time changed around a started block. Pause and check the room and time.", needsAttention=True)
         sessions.append(session)
+        if not candidates:
+            session.setdefault("notice", "Add a piece to plan practice for this booking.")
+            _summary(session)
+            continue
         daily.setdefault(booking["date"], 0)
         for segment_start, segment_end in free:
             duration = int((segment_end-segment_start).total_seconds()//60)

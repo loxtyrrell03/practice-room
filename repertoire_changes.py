@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from repertoire_editor import active_piece
 
 
 UK_TZ = ZoneInfo("Europe/London")
@@ -219,7 +220,11 @@ def _parse_labeled_fields(text: str) -> dict:
 
 
 def _action_target(text: str, match: re.Match, action: str) -> str:
-    tail = text[match.end() :].strip(" \t:,-–—")
+    # The plain "add X to my programme" recogniser includes its target;
+    # start after the verb so the exact title is still available to match.
+    verb = re.search(r"\badd(?:ing)?\b", match.group(), re.I) if action == "add" else None
+    offset = match.start() + verb.end() if verb else match.end()
+    tail = text[offset:].strip(" \t:,-–—")
     tail = re.split(
         r"(?i)\s+(?:from|out\s+of|to|into)\s+(?:the|my|our)\s+"
         r"(?:working\s+)?(?:programme|program|recital)\b",
@@ -249,7 +254,7 @@ def _active_ids(state: dict) -> list[str]:
     return [
         str(piece.get("id"))
         for piece in state.get("pieces") or []
-        if isinstance(piece, dict) and piece.get("id")
+        if isinstance(piece, dict) and piece.get("id") and active_piece(piece)
     ]
 
 
@@ -362,7 +367,7 @@ class RepertoireChangeManager:
 
         if drop_match:
             target = labeled.get("title") or _action_target(raw, drop_match, "drop")
-            matches = _matching_pieces(target, state["pieces"])
+            matches = _matching_pieces(target, [p for p in state["pieces"] if active_piece(p)])
             if len(matches) == 1:
                 return {"kind": "drop", "piece": copy.deepcopy(matches[0])}
             if len(matches) > 1:
@@ -376,7 +381,8 @@ class RepertoireChangeManager:
                         + "?"
                     ),
                 }
-            prior = self._prior_dropped_piece(target, ledger)
+            archived = _matching_pieces(target, [p for p in state["pieces"] if not active_piece(p)])
+            prior = archived[0] if len(archived) == 1 else self._prior_dropped_piece(target, ledger)
             if prior:
                 return {
                     "kind": "noop",
@@ -384,7 +390,7 @@ class RepertoireChangeManager:
                     "piece": prior,
                 }
             choices = ", ".join(
-                piece.get("title", piece.get("id", "")) for piece in state["pieces"]
+                piece.get("title", piece.get("id", "")) for piece in state["pieces"] if active_piece(piece)
             )
             return {
                 "kind": "clarify",
@@ -443,7 +449,7 @@ class RepertoireChangeManager:
                 if exact:
                     return {
                         "kind": "noop",
-                        "reason": "already-active",
+                        "reason": "already-active" if active_piece(exact) else "already-archived",
                         "piece": copy.deepcopy(exact),
                     }
         missing = [
@@ -640,16 +646,17 @@ class RepertoireChangeManager:
     def _reuse_piece_id(self, fields: dict, ledger: dict, state: dict) -> str:
         title = _normalise(fields["title"])
         version = _normalise(fields["version"])
+        used = {str(p.get("id")) for p in state.get("pieces", [])}
         for change in reversed(ledger["changes"]):
             piece = change.get("piece") if isinstance(change, dict) else None
             if (
                 isinstance(piece, dict)
                 and _normalise(piece.get("title")) == title
                 and _normalise(piece.get("version")) == version
+                and str(piece.get("id")) not in used
             ):
                 return str(piece["id"])
         candidate = _slug(fields["title"])
-        used = set(_active_ids(state))
         if candidate not in used:
             return candidate
         return f"{candidate[:32]}-{_hash_text(title + '|' + version)[:8]}"
@@ -872,7 +879,7 @@ class RepertoireChangeManager:
             (
                 item
                 for item in state.get("pieces") or []
-                if item.get("id") == piece.get("id")
+                if item.get("id") == piece.get("id") and active_piece(item)
             ),
             None,
         )
@@ -970,6 +977,12 @@ remove a piece, rewrite the remaining plan/repertoire brief, or silently assume
 any missing musical fact. Ask only for the fields in `missing` when present.
 """
     if kind == "noop":
+        if directive.get("reason") == "already-archived":
+            return common + """
+Make no programme or planning mutation. State that this piece is already
+archived, with its history kept. Explain that Restore under Archived pieces in
+Repertoire will return it to active practice without creating a duplicate.
+"""
         return common + """
 Make no programme or planning mutation. State clearly that the instruction has
 already been applied (or that the piece is already active), so no duplicate

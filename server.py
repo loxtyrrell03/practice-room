@@ -960,11 +960,11 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/file":
             try:
                 rel = canonical_rel(payload["path"])
-                if rel in {OBSERVATIONS_REL, JOBS_REL, LEDGER_REL, YEAR, SESSIONS, "data/asimut-bookings.json"}:
+                if rel in {OBSERVATIONS_REL, JOBS_REL, LEDGER_REL, YEAR, SESSIONS, "data/asimut-bookings.json", "data/state.json"}:
                     return self._json(
                         409, {"error": "that file is owned by a durable server workflow"}
                     )
-                if rel not in {"data/state.json", "data/day-plans.json"}:
+                if rel != "data/day-plans.json":
                     return self._json(409, {"error": "use the dedicated workflow to change this file"})
                 json.loads(payload["content"])
                 with data_lock:

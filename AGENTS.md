@@ -142,3 +142,11 @@ Version 42 is deployed on the existing phone route. The connected rendered overv
 ### Flexible planning reliability - 2 October 2026
 
 Initial loading primes the saved snapshot before fetching fresh data; a partial booking failure must never replace newly fetched repertoire with an older cache. A failed repertoire read retains known pieces and exposes `repertoireError`, rather than implying an empty repertoire. `data-open-session` selects the exact session date/week before opening Plan. Preparation summary prefers the current academic contract and has no fixed February/May assumption. These changes passed 24 frontend contract tests; coordinated interface and backend deployment follows separately.
+
+### Direct repertoire editing
+
+`repertoire_editor.py` accepts one `repertoire` mutation through `/api/preferences`. Save needs only a title plus explicit `existing` creation/edit intent, `expectedRevision` and a stable `requestId`; composer, focus and named sections are optional. Piece edits and retry receipts share one atomic private state write. Missing edit targets cannot be recreated by stale revision-zero editors. Raw `/api/file` writes to `data/state.json` are rejected; reads remain available.
+
+Archive keeps piece records with `active:false`/`status:retired`; restore reuses their identities. Removed sections live in `archivedMovements`, preserving notes and old performance scope without expanding it to the whole piece. Fresh booking reconciliation clears unfinished allocation when repertoire is empty, retaining started/history and cancellation handling. Study uses `planning.offBench`, never a special piece name. Both coach transaction layers preserve concurrent direct edits, archived identities, retry receipts and new evidence on unchanged section IDs. Follow-up replan failures return a durable successful edit with `planningWarning`.
+
+Backend verification: the integrated Python suite passed 197 tests before the final API/edit-intent hardening; 21 repertoire tests and 4 API tests pass with that hardening. These backend changes await the coordinated version 43 deployment.

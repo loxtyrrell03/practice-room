@@ -71,6 +71,10 @@ def preparation_routes(state, academic, overrides=None):
                           begin + timedelta(days=round(span * .8)), target, finish]
             scope = deadline.get("movementIdsByPiece", {}).get(piece["id"])
             movements = [m for m in piece.get("movements", []) if scope is None or m["id"] in scope]
+            if scope is not None and not movements:
+                # Retired section identities remain in the event's history;
+                # they must not become a whole-piece preparation route.
+                continue
             plan = piece.get("planning") or {}
             is_study = plan.get("offBench", False)
             descriptions = [
@@ -159,7 +163,8 @@ class PracticeNotebook:
             state, year = self.context()
             doc["routes"] = preparation_routes(state, year, doc["stages"])
             # Existing block notes remain readable beside free-practice notes.
-            active = {p["id"] for p in state.get("pieces", [])}
+            active = {p["id"] for p in state.get("pieces", [])
+                      if p.get("active") is not False and p.get("status") != "retired"}
             old = read_json(self.root / "data/observations.json", {"obs": []}).get("obs", [])
             doc["history"] = [n for n in old if n.get("pieceId") in active and (n.get("localDate") or n.get("ts", "")[:10]) >= year.get("startDate", "")]
             return doc
