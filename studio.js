@@ -31,10 +31,17 @@ const uid = () => crypto.randomUUID();
 const keyName = (n) =>
   ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][n % 12] +
   (Math.floor(n / 12) - 1);
+const noteName = (note) => note.spelling || keyName(note.key);
 const time = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 const endpoint = (op, params = {}) =>
-  "/api/studio?" + new URLSearchParams({ op, ...params });
+  "/api/studio?" +
+  new URLSearchParams({
+    op,
+    ...params,
+    // A project may have just been revised on another device or by Codex.
+    ...(["index", "project"].includes(op) ? { read: uid() } : {}),
+  });
 async function api(url, payload, extra = {}) {
   const response = await fetch(url, {
     cache: "no-store",
@@ -690,9 +697,6 @@ function bindSheet() {
       return;
     }
     if (!editable()) return;
-    halt();
-    choice = "mine";
-    blind = null;
     const r = sheet.getBoundingClientRect();
     let idx = e.target.dataset.note,
       distance = 19;
@@ -706,8 +710,22 @@ function bindSheet() {
         }
       });
     if (idx == null) return;
+    halt();
+    choice = "mine";
+    blind = null;
     idx = Number(idx);
     const n = map.notes[idx];
+    if (
+      pending() &&
+      (n.bar < first ||
+        n.bar > last ||
+        (trim && (n.t < trim[0] || n.t >= trim[1])))
+    ) {
+      return tell(
+        "Apply or reset the current preview before changing passages.",
+        true,
+      );
+    }
     if (n.bar < first || n.bar > last) {
       first = last = n.bar;
       selection = [];
@@ -789,12 +807,13 @@ function panel() {
   if (tool === "shape" && editable()) {
     const title =
       selection.length === 1
-        ? keyName(map.notes[selection[0]].key) + " selected"
+        ? noteName(map.notes[selection[0]]) + " selected"
         : selection.length
           ? selection.length + " notes selected"
           : passage();
     const staffs = [...new Set(map.notes.map((n) => n.staff))];
     content = `<div class="row"><h2>${esc(title)}</h2>${help("Play to audition your changes. Apply adds them to this reading. Save a version to keep a separate copy.", "Saving a reading")}</div>
+ ${selection.length ? btn("noteLoop", "Loop from selected notes", "secondary") : map.format === "pdf" ? `<small>${esc(current.label || "Entered notes")} · ${current.bpm} bpm</small>` : ""}
  <div class="switches">${["timing", "voicing", "pedal"].map((t) => btn("mode", t[0].toUpperCase() + t.slice(1), mode === t ? "tinted" : "plain", t)).join("")}</div>`;
     if (mode === "timing")
       content += `<div class="row"><b>Rubato</b>${help("Drag up to move on or down to linger. Five points change local speed by up to 35% across the passage.", "Draw rubato")}</div>
@@ -802,14 +821,14 @@ function panel() {
  <div class="curve-points">${params.curve.map((v, i) => `<label><input type="number" aria-label="Speed change at point ${i + 1} in percent" data-point="${i}" min="-35" max="35" value="${v}">%</label>`).join("")}</div>
  ${range("tempo", "Overall speed", 40, 160, "%")}`;
     if (mode === "voicing")
-      content += `<div class="row">${selection.length ? "Selected notes" : select("staff", [[0, "All notes"], ...staffs.map((k) => [k, (map.format === "roll" ? "Channel " : "Staff ") + k])], staff, "Edit scope")}${help("Touch changes MIDI velocity, from 1 to 127. Top voice lifts the highest note of each chord and eases the others. Positive spread plays bass first.", "Voicing and touch")}</div>
+      content += `<div class="row">${selection.length ? "Selected notes" : select("staff", [[0, "All notes"], ...staffs.map((k) => [k, map.format === "pdf" ? (k === 1 ? "Right hand" : "Left hand") : (map.format === "roll" ? "Channel " : "Staff ") + k])], staff, "Edit scope")}${help("Touch changes MIDI velocity, from 1 to 127. Top voice lifts the highest note of each chord and eases the others. Positive spread plays bass first.", "Voicing and touch")}</div>
  ${range("level", "Touch", -45, 45, " steps")}${range("swell", "Change towards end", -40, 40, " steps")}${range("voice", "Top voice", -30, 30, " steps")}
  <details><summary>Attack & release</summary>${range("delay", "Placement", -120, 160, " ms")}${range("spread", "Chord spread", -120, 160, " ms")}${range("length", "Key length", 20, 180, "%")}</details>`;
     if (mode === "pedal")
       content += `<p>${map.pedal.length ? "Original pedal data available." : "This score has no performed pedal data."}</p>${range("pedal", "Sustain depth", -1, 100, "%")}${range("catch", "Delay after start", 0, 800, " ms")}<p class="muted">Depth holds for this passage. Select a shorter span to change it again.</p>`;
     content += `<div class="inline">${btn("reset", "Reset", "plain")}${btn("undo", "Undo", "plain", "", current.edits.length ? "" : "disabled")}${btn("apply", "Apply", "primary")}</div>
  <div class="row section"><b>My reading</b>${btn("version", "Save version", "secondary")}</div>
- ${current.versions.map((v) => `<div class="row"><span>${esc(v.name)}</span>${btn("restore", "Use", "plain", v.id)}</div>`).join("")}`;
+ ${current.versions.map((v) => `<div class="row">${btn("audition", "▶ " + v.name, choice === v.id ? "track tinted" : "track", v.id)}${btn("restore", "Use", "plain", v.id)}</div>`).join("")}`;
   } else if (tool === "mark" && asset) {
     content = `<h2>On the page</h2><div class="switches">${[
       ["select", "Move"],
@@ -949,7 +968,7 @@ function ideas() {
 function comparison() {
   const rows = versions();
   return `<div class="row"><h2>Compare</h2>${btn("blind", blind ? "Reveal" : "Hide names", "plain", "", rows.length < 2 ? "disabled" : "")}</div>
- <p>${esc(passage())}</p>
+ <p>${esc(passage())}${map?.format === "pdf" && editable() && sketch().label ? " · " + esc(sketch().label) : ""}</p>
  ${(blind || rows).map((r, i) => `<div class="compare"><button class="track ${r.id === choice ? "tinted" : ""}" data-act="audition" data-id="${esc(r.id)}"><span>▶</span>${blind ? "Reading " + String.fromCharCode(65 + i) : esc(r.name)}</button>${r.role && !blind ? btn("align", "Set cue", "plain", r.id) : ""}</div>`).join("")}
  ${!blind ? btn("reference", "+ Add reference", "plain") : ""}
  ${!blind && audio().length ? "<small>Set a start and end cue for each recording to compare this passage at its own tempo.</small>" : ""}`;
@@ -1415,6 +1434,7 @@ async function act(b) {
       "prev",
       "page",
       "limits",
+      "noteLoop",
     ].includes(k)
   ) {
     if (dirty) await saving;
@@ -1703,6 +1723,18 @@ async function act(b) {
     }
     if (matchMedia("(max-width:800px)").matches && k !== "mark")
       $("side").scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (k === "noteLoop") {
+    const chosen = selection.map((i) => map.notes[i]);
+    if (!chosen.length) return;
+    const [a, b] = segment(map, first, last);
+    const left = Math.min(...chosen.map((n) => n.t));
+    const right = Math.max(...chosen.map((n) => n.end));
+    trim = [Math.max(a, left), Math.min(b, Math.max(left + 0.08, right))];
+    loop = true;
+    selection = [];
+    render();
     return;
   }
   if (k === "limits") return limits();
@@ -2139,7 +2171,7 @@ function noteDialog(x, y) {
 }
 function sketchTools() {
   const s = sketch();
-  return `<section class="section"><h3>Played notes · page ${page}</h3><p>Tap the printed note, then enter its pitch and beat. The page plays only the notes you add.</p>
+  return `<section class="section"><h3>Played notes · page ${page}</h3>${s.source ? `<small>${esc(s.label)} · ${esc(s.source)}</small>` : ""}<p>Tap the printed note, then enter its pitch and beat. The page plays only the notes you add.</p>
  ${
    s.notes.length
      ? `<small>${s.bpm} beats per minute · ${s.notes.length} note${s.notes.length === 1 ? "" : "s"}</small>
@@ -2147,7 +2179,7 @@ function sketchTools() {
    .slice(-5)
    .map(
      (n) =>
-       `<div>${keyName(n.key)} · Beat ${n.beat} · ${n.length} beat${n.length === 1 ? "" : "s"}</div>`,
+       `<div>${esc(noteName(n))} · Beat ${+n.beat.toFixed(3)} · ${+n.length.toFixed(3)} beat${n.length === 1 ? "" : "s"}</div>`,
    )
    .join("")}${btn("eraseNote", "Undo last note", "secondary")}`
      : ""
