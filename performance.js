@@ -244,7 +244,19 @@ export async function listen({
       el.onended = finish;
       await el.play();
       if (current !== token) return;
-      onReady(duration);
+      onReady(duration, {
+        pause: () => el.pause(),
+        resume: () => el.play(),
+        seek: (fraction) => {
+          if (Number.isFinite(duration))
+            el.currentTime =
+              offset +
+              clamp(fraction * duration, 0, Math.max(0, duration - 0.01));
+        },
+        setLoop: (value) => {
+          loop = value;
+        },
+      });
       const tick = () => {
         if (current !== token) return;
         const elapsed = Math.max(0, el.currentTime - offset);

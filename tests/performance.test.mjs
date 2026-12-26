@@ -56,3 +56,87 @@ test("partial pedals, hand weighting, chord voicing and passage boundaries", () 
   assert.equal(cut.notes[0][0], 0);
   assert.equal(cut.pedal.at(-1)[1], 0);
 });
+
+test("recording controls use the movement clock for seek, pause and loop", async (t) => {
+  const { listen, stop } = await import("../performance.js");
+  const host = globalThis;
+  let el,
+    frame,
+    controls,
+    ended = false;
+  class Audio {
+    duration = 120;
+    currentTime = 0;
+    paused = true;
+    constructor() {
+      el = this;
+    }
+    async play() {
+      if (!this.ready) {
+        this.ready = true;
+        this.onloadedmetadata();
+      }
+      this.paused = false;
+    }
+    pause() {
+      this.paused = true;
+    }
+    addEventListener() {}
+    removeAttribute() {}
+    load() {}
+  }
+  class AudioContext {
+    resume() {}
+    createGain() {
+      return { gain: {}, connect() {}, disconnect() {} };
+    }
+    createMediaElementSource() {
+      return { connect() {} };
+    }
+  }
+  const mock = {
+    Audio,
+    AudioContext,
+    requestAnimationFrame: (fn) => {
+      frame = fn;
+    },
+  };
+  for (const [name, value] of Object.entries(mock)) {
+    const previous = host[name];
+    host[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete host[name];
+      else host[name] = previous;
+    });
+  }
+  await listen({
+    url: "example",
+    offset: 60,
+    end: 90,
+    onReady: (d, c) => {
+      assert.equal(d, 30);
+      controls = c;
+    },
+    onTick() {},
+    onEnd: () => (ended = true),
+    onError: assert.fail,
+  });
+  assert.equal(el.currentTime, 60);
+  controls.pause();
+  assert.ok(el.paused);
+  controls.seek(0.5);
+  assert.equal(el.currentTime, 75);
+  await controls.resume();
+  assert.equal(el.paused, false);
+  controls.setLoop(true);
+  el.currentTime = 90;
+  frame();
+  assert.equal(el.currentTime, 60);
+  assert.equal(ended, false);
+  controls.setLoop(false);
+  el.currentTime = 90;
+  frame();
+  assert.equal(ended, true);
+  assert.ok(el.paused);
+  stop();
+});

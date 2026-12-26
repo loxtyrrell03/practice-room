@@ -5,7 +5,7 @@ import {
   perform,
   listen,
   stop,
-} from "./performance.js?v=1";
+} from "./performance.js?v=2";
 const $ = (id) => document.getElementById(id),
   main = $("main"),
   modal = $("modal");
@@ -29,9 +29,7 @@ const field = (id, label, value = "", type = "text", extra = "") =>
   `<label>${esc(label)}<input id="${id}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const uid = () => crypto.randomUUID();
 const keyName = (n) =>
-  ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][
-    n % 12
-  ] +
+  ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][n % 12] +
   (Math.floor(n / 12) - 1);
 const time = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
@@ -224,9 +222,7 @@ function ordered() {
 }
 function pieceInfo(p) {
   const sep =
-    p.composer || !p.title.includes(" — ")
-      ? [p.title]
-      : p.title.split(" — ");
+    p.composer || !p.title.includes(" — ") ? [p.title] : p.title.split(" — ");
   return [p.composer || (sep.length > 1 ? sep[0] : ""), sep.at(-1)];
 }
 function book(p) {
@@ -238,14 +234,15 @@ function book(p) {
           .map((x) => [x.id, x.format]),
       ).values(),
     ],
-    count = files.filter((x) => x !== "audio").length;
+    count = files.filter((x) => x === "pdf" || x === "engraved").length,
+    rolls = files.filter((x) => x === "roll").length,
+    recordings = files.filter((x) => x === "audio").length;
   const details = [
     author,
     p.movements?.length ? `${p.movements.length} movements` : "",
     count ? `${count} score${count > 1 ? "s" : ""}` : "",
-    files.length > count
-      ? `${files.length - count} recording${files.length - count === 1 ? "" : "s"}`
-      : "",
+    rolls ? `${rolls} MIDI${rolls === 1 ? "" : " files"}` : "",
+    recordings ? `${recordings} recording${recordings === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   return `<article class="book" data-search="${esc(p.title + " " + author)}">
  <button class="openbook" data-act="open" data-id="${esc(p.id)}"><span><strong>${esc(name)}</strong><small>${esc(details.join("   ·   ") || "Whole work")}</small></span><span class="dates">${dates(
@@ -969,7 +966,8 @@ function cueKey() {
   );
 }
 function clip(v) {
-  const saved = state().clips[v.id]?.cues?.[cueKey()];
+  const saved =
+    state().clips[v.id]?.cues?.[cueKey()] || state().clips[v.id]?.movementCue;
   if (saved) return saved;
   if (map?.format === "roll" && v.role) {
     const [start, end] = span();
@@ -983,7 +981,7 @@ function align(v) {
     "Set recording cue",
     field("clipTitle", "Name", v.name) +
       `<audio controls preload="metadata" id="cueAudio" src="${endpoint("audio", { id: v.id })}"></audio>
- <p>${esc(passage())} · Play the recording and mark each boundary.</p>` +
+ <p>${esc(passage())} · Play the recording and mark each boundary.${c.estimated ? " The movement boundaries are estimates from pauses in the recording." : ""}</p>` +
       field(
         "in",
         "Start, seconds",
@@ -1000,6 +998,9 @@ function align(v) {
         'min="0" step="any"',
       ) +
       btn("cueOut", "Use current time", "plain") +
+      (doc.movement
+        ? `<label class="check"><input id="movementCue" type="checkbox" ${c === state().clips[v.id]?.movementCue ? "checked" : ""}>Use as the default for this movement</label>`
+        : "") +
       field(
         "volume",
         "Playback level, %",
@@ -1020,14 +1021,24 @@ function align(v) {
       const a = (state().clips[v.id] ??= {});
       a.title = $("clipTitle").value;
       a.cues ??= {};
-      a.cues[cueKey()] = { start, end, volume: +$("volume").value };
+      const cue = { start, end, volume: +$("volume").value };
+      if ($("movementCue")?.checked) {
+        a.movementCue = cue;
+        delete a.cues[cueKey()];
+      } else a.cues[cueKey()] = cue;
       await save();
       panel();
       transport();
     },
   );
+  const el = $("cueAudio");
+  el.onloadedmetadata = () => {
+    if (c.start < el.duration) el.currentTime = c.start;
+  };
 }
+let streamControls = null;
 function halt() {
+  streamControls = null;
   stop();
   playback = "";
   if ($("play")) {
@@ -1035,6 +1046,7 @@ function halt() {
     $("play").setAttribute("aria-label", "Play");
     $("playing").textContent = "";
     $("seek").value = 0;
+    if ($("seek").type === "range") $("seek").disabled = true;
   }
   document
     .querySelectorAll(".sounding")
@@ -1060,7 +1072,7 @@ function transport() {
     choice = rows.find((v) => v.id === "mine")?.id || rows[0].id;
   remember();
   bar.innerHTML = `<div class="transport">${btn("play", "▶", "play", "", 'id="play" aria-label="Play"')}<div class="clock"><b>${esc(passage())}</b><small id="playing" role="status"></small></div>
- <progress id="seek" max="1" value="0" aria-label="Passage playback"></progress>
+ ${rows.find((v) => v.id === choice)?.role ? '<input type="range" disabled min="0" max="1" step="any" id="seek" aria-label="Seek in recording" value="0">' : '<progress id="seek" max="1" value="0" aria-label="Passage playback"></progress>'}
  ${btn("loop", "Loop", loop ? "tinted" : "plain", "", `aria-pressed="${loop}"`)}
  ${select(
    "choice",
@@ -1097,8 +1109,14 @@ async function play(id) {
     volume: c.volume / 100,
     loop,
     samples: library.samples,
-    onReady: () => {
+    onReady: (duration, controls) => {
       playback = "playing";
+      if (controls) {
+        streamControls = controls;
+        $("play").textContent = "Ⅱ";
+        $("play").setAttribute("aria-label", "Pause");
+        $("seek").disabled = false;
+      }
     },
     onError: (message) => {
       halt();
@@ -1107,7 +1125,9 @@ async function play(id) {
     onEnd: halt,
     onTick: (t, d) => {
       if (!$("seek")) return;
-      $("seek").value = t / d;
+      if (!$("seek").matches(":active")) $("seek").value = t / d;
+      if (streamControls)
+        $("seek").setAttribute("aria-valuetext", time(t) + " of " + time(d));
       if (Math.floor(t * 24) === prev) return;
       prev = Math.floor(t * 24);
       $("playing").textContent = time(t) + " / " + time(Math.ceil(d));
@@ -1413,13 +1433,44 @@ async function act(b) {
   }
   if (recorder && k !== "record")
     return tell("Stop the recording before leaving this take.", true);
+  if (k === "play" && streamControls) {
+    const pause = playback === "playing";
+    if (pause) streamControls.pause();
+    else await streamControls.resume();
+    if (!streamControls) return;
+    playback = pause ? "paused" : "playing";
+    $("play").textContent = pause ? "▶" : "Ⅱ";
+    $("play").setAttribute("aria-label", pause ? "Resume" : "Pause");
+    return;
+  }
   if (k === "play") return playback ? halt() : play(choice);
   if (k === "audition") {
     choice = id;
     panel();
     return play(id);
   }
-  if (!["cueIn", "cueOut"].includes(k)) halt();
+  const follow =
+    streamControls &&
+    !blind &&
+    map?.format === "pdf" &&
+    [
+      "next",
+      "prev",
+      "page",
+      "larger",
+      "smaller",
+      "ink",
+      "pen",
+      "digit",
+    ].includes(k);
+  if (k === "loop" && streamControls) {
+    loop = !loop;
+    streamControls.setLoop(loop);
+    b.className = loop ? "tinted" : "plain";
+    b.setAttribute("aria-pressed", String(loop));
+    return;
+  }
+  if (!follow && !["cueIn", "cueOut"].includes(k)) halt();
   if (k === "library") {
     blind = null;
     return home();
@@ -1563,7 +1614,7 @@ async function act(b) {
     if (map.format === "pdf") {
       readSketch();
       blind = null;
-      choice = "";
+      if (!follow) choice = "";
     } else if (editable()) {
       const i = map.notes.find((n) => n.page === page)?.bar;
       if (i != null) first = last = i;
@@ -1571,7 +1622,10 @@ async function act(b) {
     selection = [];
     drawSheet();
     panel();
-    transport();
+    if (follow) {
+      document.querySelector(".clock b").textContent = passage();
+      remember();
+    } else transport();
     return;
   }
   if (k === "smaller" || k === "larger") {
@@ -1854,6 +1908,7 @@ document.onclick = async (e) => {
 };
 document.oninput = (e) => {
   const b = e.target;
+  if (b.id === "seek") return streamControls?.seek(+b.value);
   if (b.id === "search")
     document
       .querySelectorAll(".book")

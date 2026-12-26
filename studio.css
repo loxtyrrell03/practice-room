@@ -607,7 +607,7 @@ footer {
   font-variant-numeric: tabular-nums;
   min-width: 122px;
 }
-.transport progress {
+.transport #seek {
   flex: 1;
   min-width: 0;
   height: 8px;
@@ -864,7 +864,7 @@ form {
     font-size: 13px;
     min-width: 98px;
   }
-  .transport progress {
+  .transport #seek {
     max-width: 30vw;
   }
   .play {
@@ -989,7 +989,7 @@ form {
   .clock {
     font-size: 12px;
   }
-  .transport progress {
+  .transport #seek {
     max-width: 15vw;
   }
 }
@@ -1008,4 +1008,15 @@ form {
 }
 .review .inline {
   flex-wrap: wrap;
+}
+
+.transport input#seek {
+  cursor: pointer;
+  padding: 0;
+  border: none;
+  height: 26px;
+  margin: 0;
+}
+.transport input#seek:disabled {
+  cursor: default;
 }
