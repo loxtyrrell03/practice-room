@@ -33,11 +33,11 @@ The previous single-recital countdown is retired. Exact assessment dates may be 
 
 ## Architecture
 
-- Dependency-free browser: index.html, app.css, app.js, manifest.webmanifest, icon.svg. The owner selected refinement B: a short daily task list and month-by-month repertoire overview, with expandable preparation stages. The owner explicitly replaced the forest/amber identity with a light, modern neutral-and-blue theme. Preserve that approved direction across desktop and phone; no further layout approval is needed.
-- server.py uses Python's standard library plus tzdata on Windows. Install `python -m pip install -r requirements.txt`; default loopback port remains 8977. PRACTICE_DATA_ROOT/PRACTICE_PORT support isolated fixtures.
+- Active browser entry points are index.html, studio.js, performance.js, studio.css and manifest.webmanifest. Preserve the light neutral and blue theme. The older app.js and notebook-ui.js are retained for compatibility with older clients. Do not load them from the active page.
+- server.py runs on loopback port 8977. Install requirements.txt for the Studio importers. PRACTICE_DATA_ROOT and PRACTICE_PORT support isolated fixtures.
 - asimut_bookings.py imports only the canonical Booker's read-only agenda/mutation context. It never starts a booking scan or changes a reservation. Cache stays private. Missing, stale, pending or incomplete evidence never means zero available time or permission to retire bookings.
 - academic_sessions.py allocates work deterministically inside verified reservations after subtracting overlaps and timetable conflicts. It handles exact deadline scope, relative work/movement weights, recent work, breaks, daily caps and user session limits. Preserve active/paused/completed history through all replans. A session action is durable before follow-up replanning.
-- session_service.py polls the existing Booker context every 60 seconds. The browser polls sessions every 25 seconds and refreshes on focus. data/sessions.json is the authoritative server-owned plan; state.today/day-plans are legacy suggestions and never proof of booking capacity.
+- session_service.py polls the existing Booker context every 60 seconds. Practice reads sessions on opening and on refresh. data/sessions.json is the authoritative server-owned plan; state.today/day-plans are legacy suggestions and never proof of booking capacity.
 - The coach changes planning focus/passTest/weight/deadlineMonth in current piece/movement records. Those changes drive deterministic replanning. Academic settings, phases and context survive both nested transaction layers. The coach cannot write sessions or reservations.
 - Automatic observation routing, review and badges use academic-year.startDate (legacy state.startDate fallback) plus active piece IDs; archived evidence stays unchanged. Lifecycle guards use processingTotal so archived in-flight work still prevents an unsafe restart or backup.
 - The durable FIFO and observation pipeline retain acceptance order, idempotent replies, isolated staged edits and restart recovery. Per-block notes keep stable work/movement IDs. AI is not needed for routine booking changes.
@@ -151,7 +151,7 @@ Archive keeps piece records with `active:false`/`status:retired`; restore reuses
 
 Backend verification: the integrated Python suite passed 197 tests before the final API/edit-intent hardening; 21 repertoire tests and 4 API tests pass with that hardening. These backend changes are included in the verified version 43 deployment below.
 
-### Flexible repertoire interface - version 43
+### Historical flexible repertoire interface - version 43
 
 Repertoire now opens as a compact searchable piece list: current focus, next date, Edit and Write a note are visible; preparation timelines and sections expand on demand. Add piece needs only a title. Optional named sections retain stable IDs across edits. Search matches reordered title/composer/section words, accents and minor spelling errors. Archive/restore keeps history. Editor drafts and retry identities survive failed saves and reopening; Reload saved piece explicitly confirms discarding a stale draft. Polling cannot relabel a note draft if its piece is archived elsewhere. Today previews only the current/next booking and opens its exact session. Empty repertoire has a direct first-piece action.
 
@@ -163,4 +163,10 @@ An initial TCP snapshot can outlive Python before its process inspection. `Stop-
 
 ### Studio storage and audition foundation
 
-The private /api/studio endpoint stores revision-checked movement JSON and immutable content-addressed source files in Documents/Practice Room Studio or PRACTICE_STUDIO_ROOT. PRACTICE_DATA_ROOT isolates test storage. Keep all projects, samples, recordings, configuration and instrument paths outside Git. score_import.py runs PDF, MusicXML and MIDI import in a bounded subprocess. PDF pages are images, MusicXML has timed note positions and MIDI uses actual seconds. Never infer bars from a performed MIDI clock. studio_piano.py uses an optional existing stereo host and verified presets for temporary audition only, never a restoration master. Install requirements.txt in the planner interpreter. Backend milestone passed 207 Python and 35 JS tests and a stereo instrument probe. Frontend and deployment follow separately.
+The private /api/studio endpoint stores revision-checked movement JSON and immutable content-addressed source files in Documents/Practice Room Studio or PRACTICE_STUDIO_ROOT. PRACTICE_DATA_ROOT isolates test storage. Keep all projects, samples, recordings, configuration and instrument paths outside Git. score_import.py runs PDF, MusicXML and MIDI import in a bounded subprocess. PDF pages are images, MusicXML has timed note positions and MIDI uses actual seconds. Never infer bars from a performed MIDI clock. studio_piano.py uses an optional existing stereo host and verified presets for temporary audition only, never a restoration master. Install requirements.txt in the planner interpreter. Backend milestone passed 207 Python and 35 JS tests and a stereo instrument probe.
+
+### Interpretation workspace
+
+Library, Studio and Practice replace the daily dashboard and embedded coach. See README.md for the workflow and reviewable fingering API. Prefer a scoped proposal to replacing existing marks. Reference recordings on a whole work are available to movements, with separate cues. Use explicit clock ranges for MIDI, note positions for MusicXML and manual page sketches for scans. Named readings snapshot edits, and a pinned idea recalls its position and version. Device-local position and drafts do not replace PC project history. Approximate performance windows use windowLabel with a null date and a planning month.
+
+Verified on isolated data with 208 Python and 38 Node tests, including revision conflicts, score import, note selection and timing. Browser checks covered voicing, version comparisons, marking and accepting clean digits, PDF note entry, precise loop recovery and practice with an example agenda. Keep private media, paths and projects out of source control.

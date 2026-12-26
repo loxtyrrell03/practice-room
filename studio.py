@@ -1,5 +1,6 @@
 """Local-only studio. Object bytes and editable projects stay outside both Git repos."""
 import hashlib
+from functools import lru_cache
 import io
 import json
 import mimetypes
@@ -66,6 +67,44 @@ class Conflict(ValueError):
     pass
 
 
+def propose(body):
+    """Create a reviewable layer. Only an explicit accept in the UI edits marks."""
+    with LOCK:
+        doc = project(body["piece"], body.get("movement", ""))
+        if doc["revision"] != body["revision"]:
+            raise Conflict("The page changed. Read it again before proposing fingerings.")
+        asset_id = body["score"]
+        score = next((a for a in doc["assets"] if a["id"] == asset_id), None)
+        page = body["page"]
+        if not score or type(page) is not int or not 1 <= page <= score.get("pages", 0):
+            raise ValueError("Choose an existing score page.")
+        sheet = doc["state"].setdefault("sheets", {}).setdefault(
+            asset_id, {"edits": [], "marks": [], "versions": []})
+        pending = sheet.setdefault("suggestions", {})
+        if str(page) in pending:
+            raise Conflict("Review or discard the current suggestion first.")
+        digits = body["digits"]
+        if not isinstance(digits, list) or not 1 <= len(digits) <= 500:
+            raise ValueError("Supply the digits for one page.")
+        clean = []
+        for digit in digits:
+            x, y = digit["x"], digit["y"]
+            if not all(type(u) in (int, float) and 0 <= u <= 1 for u in (x, y)):
+                raise ValueError("Use page fractions from 0 to 1.")
+            text = str(digit["text"])
+            if not re.fullmatch(r"[1-5](?:[-–][1-5])?", text):
+                raise ValueError("Use fingers 1 to 5 or a substitution.")
+            clean.append(dict(x=x, y=y, page=page, finger=True, text=text))
+        replace = body.get("replace", [])
+        marks = sheet["marks"]
+        if not isinstance(replace, list) or any(
+                type(i) is not int or not 0 <= i < len(marks) or marks[i]["page"] != page for i in replace):
+            raise ValueError("Only marks on this page can be replaced.")
+        pending[str(page)] = dict(digits=clean, originals=[marks[i] for i in sorted(set(replace))],
+                                  note=str(body.get("note", ""))[:500])
+        return save(doc, body["revision"])
+
+
 def upload(stream, length, name, role, piece, movement, rev):
     suffix = Path(name).suffix.lower()
     if not name or len(name)>255 or role not in ("score","take","reference") or suffix not in (SCORES if role=="score" else AUDIO):
@@ -100,7 +139,7 @@ def upload(stream, length, name, role, piece, movement, rev):
         with LOCK:
             doc = project(piece, movement)
             if any(a["id"]==key for a in doc["assets"]):
-                return doc
+                return {**doc, "uploaded": key}
             if rev != doc["revision"]:
                 raise Conflict("The project changed. Reload before importing.")
             if not dest.exists():
@@ -112,7 +151,7 @@ def upload(stream, length, name, role, piece, movement, rev):
                     dest.rename(obj/("incomplete-"+uuid.uuid4().hex))
                     raise
             doc["assets"].append(info)
-            return save(doc, rev)
+            return {**save(doc, rev), "uploaded": key}
 
 
 def asset(key):
@@ -169,6 +208,15 @@ def send(h, src, mime, filename=None):
             start+=len(buf)
 
 
+@lru_cache(maxsize=6)
+def pdf_page(src, page):
+    # Immutable content paths make repeat reads safe across redraws.
+    with IMPORT:
+        result = subprocess.run([sys.executable, str(SCRIPT), str(src), str(page)],
+                                capture_output=True, timeout=20, check=True)
+    return result.stdout
+
+
 def dispatch(h, url, data, lock):
     try:
         q = {k:v[0] for k,v in parse_qs(url.query).items()}
@@ -184,7 +232,7 @@ def dispatch(h, url, data, lock):
                 for path in (ROOT/"projects").glob("*.json"):
                     p = json.loads(path.read_text("utf8"))
                     docs[path.stem] = dict(piece=p["piece"],movement=p["movement"],updated=p["updated"],
-                                      assets=[a["format"] for a in p["assets"]], revision=p["revision"])
+                                      assets=[a["format"] for a in p["assets"]], files=[dict(id=a["id"],format=a["format"]) for a in p["assets"]], revision=p["revision"])
                 config = preferences()
                 return h._json(200,dict(pieces=pieces,dates=year["deadlines"],projects=docs,
                     samples=bool(config.get("samples")),pianos=list(config.get("pianos",{}))))
@@ -200,9 +248,7 @@ def dispatch(h, url, data, lock):
                 if page<1:
                     raise ValueError("Unknown page.")
                 if src.suffix==".pdf":
-                    with IMPORT:
-                        p=subprocess.run([sys.executable,str(SCRIPT),str(src),str(page)],capture_output=True,timeout=20,check=True)
-                    return send(h,io.BytesIO(p.stdout),"image/png")
+                    return send(h,io.BytesIO(pdf_page(src,page)),"image/png")
                 return send(h,(src.parent/f"{page}.svg").open("rb"),"image/svg+xml")
             if op=="audio" and src.suffix in AUDIO:
                 mime={".webm":"audio/webm",".mp4":"audio/mp4",".m4a":"audio/mp4"}.get(src.suffix, mimetypes.guess_type(src)[0] or "application/octet-stream")
@@ -218,6 +264,8 @@ def dispatch(h, url, data, lock):
             if not 0<length<=2_000_000:
                 raise ValueError("Save a smaller passage.")
             body=json.loads(h.rfile.read(length))
+            if op=="fingerings":
+                return h._json(200, propose(body))
             if op=="save" and isinstance(body["state"],dict):
                 with LOCK:
                     doc=project(body["piece"],body.get("movement",""))

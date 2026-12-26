@@ -57,6 +57,7 @@ class StudioTest(unittest.TestCase):
             b=pdf.tobytes()
         d=self.add("single.pdf",b)
         self.assertEqual(d,self.add("same.pdf",b))
+        d.pop("uploaded")
         d["state"]={"ideas":[{"note":"breathe"}]}
         with self.assertRaises(studio.Conflict):
             studio.save(d,0)
@@ -92,3 +93,29 @@ class StudioTest(unittest.TestCase):
         self.assertEqual([e[0] for e in events(body)[1]],[0,.2,.8,1])
         with self.assertRaises(ValueError):
             events(dict(body,duration=100))
+
+    def test_fingering_review(self):
+        with pymupdf.open() as pdf:
+            pdf.new_page()
+            pdf.new_page()
+            data = pdf.tobytes()
+        d = self.add("page.pdf", data)
+        key = d["assets"][0]["id"]
+        marks = [dict(page=1, points="10,50 50,20"), dict(page=2, points="11,51 50,10")]
+        d["state"]["sheets"] = {key: dict(marks=marks, versions=[], edits=[])}
+        studio.save(d, 1)
+        req = dict(piece="p", movement="m", revision=2, score=key, page=1,
+                   digits=[dict(x=.2, y=.4, text="2-3")], replace=[0])
+        for change in [dict(replace=[1]), dict(page=3), dict(digits=[dict(x=2,y=0,text="3")]),
+                       dict(digits=[dict(x=.5,y=0,text="0")])]:
+            with self.assertRaises(ValueError):
+                studio.propose({**req, **change})
+        reply = studio.propose(req)
+        page = reply["state"]["sheets"][key]
+        self.assertEqual(page["marks"], marks)
+        self.assertEqual(page["suggestions"]["1"]["originals"], marks[:1])
+        self.assertEqual(page["suggestions"]["1"]["digits"][0]["text"], "2-3")
+        for revision in (2, 3):
+            with self.assertRaises(studio.Conflict):
+                studio.propose(dict(req, revision=revision))
+        self.assertEqual(studio.project("p", "m")["revision"], 3)

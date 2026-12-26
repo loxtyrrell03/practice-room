@@ -66,6 +66,13 @@ def update_performance(academic, change):
             if field not in change:
                 raise ValueError(f"Performance is missing {field}.")
             item[field] = copy.deepcopy(change[field])
+        window = change.get("windowLabel") or ""
+        if not isinstance(window, str) or len(window) > 80:
+            raise ValueError("Use a short performance window.")
+        if window.strip() and not item["date"]:
+            item["windowLabel"] = window.strip()
+        else:
+            item.pop("windowLabel", None)
         if item["date"] is not None:
             if not isinstance(item["date"], str):
                 raise ValueError("Use a valid performance date.")

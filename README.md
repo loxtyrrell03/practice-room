@@ -1,38 +1,52 @@
 # Practice Room
 
-An adaptive practice notebook that connects your pieces to the rooms you have actually booked.
+A private, score-first workspace for developing a piano interpretation.
 
-Today shows the next booking's tasks and a quick note for any piece. Repertoire offers a searchable list with each piece's current focus and next date; expand Preparation details for sections and its timeline. Plan shows confirmed sessions with separate playing, study and rest time.
+## From a score to a practice session
 
-Add a piece with just its title. Composer, a practice focus, named movements or sections, and performance dates are optional. Edits preserve section identities and notes. Archive pieces to leave future plans, then restore them when needed; started work and history remain available. Unfinished edits stay on the device, and changes from another device are checked before saving.
+1. Open a work and choose a movement. Use **Add files** for a PDF, MusicXML, compressed MXL, MIDI or a recording. Each movement has its own readings and markings. References attached to the whole work also appear in each movement.
+2. **Mark** a page with a pen, text or fingerings, including substitutions. Hide marks to check the edition. Scans have no timing or pitch data. For a short sketch, choose **Enter playable notes** and tap each location to enter pitch, beat, duration and hand. Use MIDI or MusicXML for longer excerpts.
+3. **Shape** a passage. Choose a range and trim with **Fine loop**. Timing and pedal affect the passage. Select notes to change touch, placement or length. The piano roll is labelled in source seconds. A MusicXML export uses its own bar numbering and Verovio playback map, which can differ from another edition. Check repeats and ornaments against the printed page.
+4. Play a preview. **Apply** adds it to the current reading. **Save version** keeps an independent snapshot of the edits. **Listen** switches between the source, readings and recordings. **Set cue** sets the boundaries and level of a recording by ear for this passage. **Hide names** shuffles the comparison. Playback does not automatically match phrases or loudness.
+5. In **Ideas**, save a question with the passage and chosen version. **Practise this** opens it alongside a recorder, practice notes and rooms. Recording starts only on request. Review a take before saving. The app reads the existing ASIMUT Booker's validated agenda and never books rooms.
 
-## Booking-aware planning
-
-The app reads the existing ASIMUT Booker's validated agenda once a minute. New, moved, shortened or removed bookings automatically redistribute unfinished work without requiring an AI call. The planner respects clashes, room boundaries, daily limits and prior actions. Unknown or stale dates remain visibly uncertain. It never creates or changes an ASIMUT reservation.
-
-The coach shapes priorities and instructions from dated observations. The scheduler fits them into real time. Unknown readiness and exact dates stay unknown; elapsed time is never converted into an invented success percentage.
-
-## Run locally
+## Local setup
 
 ```powershell
 python -m pip install -r requirements.txt
 python server.py --no-browser
 ```
 
-Private state belongs in `data-repo/`, linked or cloned from the private data repository. The local site uses http://127.0.0.1:8977/. It uses the signed-in local Codex or Claude command-line runtime; no API credential is sent to the browser.
+The planner needs the private state in `data-repo/`. It listens at http://127.0.0.1:8977/. Read AGENTS.md before deploying to the existing private phone gateway. Keep this service private.
 
-The established phone address is https://lox-pc.tail89d19b.ts.net:10000/. Deployment uses the existing phone gateway and preserves unrelated services, score files and browser storage. Read AGENTS.md before deploying.
+The default Studio folder is `Documents/Practice Room Studio`. Back it up separately from the planner data. It contains immutable `objects/`, revisioned `projects/` with `history/`, and optional `instruments.json`. Never commit those files. `PRACTICE_STUDIO_ROOT` overrides it. An isolated `PRACTICE_DATA_ROOT` defaults to a Studio folder inside the isolated root.
+
+Playback uses a simple synth if no sample library is configured. The optional `samples` directory holds an existing local Salamander Grand Piano v3 FLAC library by Alexander Holm ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), trimmed, layered and repitched during preview. The optional `host` path points to a local stereo Vienna host with `open_piano` and `play`. `pianos` maps display names to installed presets. The server renders up to 90 seconds in temporary storage, with a release tail. No instrument, performance, sample or licensed preset is supplied here. These are working auditions. The app does not edit an existing PianoLab master.
+
+## Working with Codex
+
+Read the live local `/api/studio?op=index` and `?op=project&piece=ID&movement=ID`. Use the empty movement for the whole work. Inspect the intended edition and page via `?op=page&id=ASSET&page=1`. Drawings in `state.sheets[ASSET].marks` have points on a 1000 by 1000 grid. Typed marks have fractional page coordinates measured from the top left. Check ink and note locations visually. Preserve uncertain marks and flag ambiguity to the pianist.
+
+To propose clean digits, POST JSON to `/api/studio?op=fingerings` with `Content-Type: application/json` and `X-Practice-Room: studio`. This is an invented example.
+
+```json
+{
+  "piece": "example", "movement": "", "score": "asset-id", "revision": 3,
+  "page": 1, "digits": [{"x": 0.23, "y": 0.42, "text": "3-4"}],
+  "replace": [], "note": "Try the substitution while holding the top note."
+}
+```
+
+`replace` lists zero-based indices in that sheet's complete marks array. Include only the specific strokes to be replaced. Only one suggestion per page can await review. Reload the work and preview, accept or discard on the page. Acceptance keeps a prior revision. A stale request gets a conflict. Re-read and compare before resubmitting. Use the running server for writes so revision checks and locks apply. Never edit the stored source bytes.
 
 ## Verify
 
 ```powershell
-python -m unittest discover -s tests -v
-node --check app.js
-node --check notebook-ui.js
-node --test tests/frontend_contract.test.cjs tests/repertoire_ui.test.cjs tests/gateway.test.mjs
+python -m unittest discover -s tests
+node --check studio.js
+node --check performance.js
 node --check scripts/music-home-server.mjs
+node --test tests/frontend_contract.test.cjs tests/repertoire_ui.test.cjs tests/gateway.test.mjs tests/performance.test.mjs
 ```
 
-Tests use small isolated fixtures. Live reservations and the user's coach history must not be used for test writes.
-
-For connected browser checks, run `python tests/preview_fixture.py --port 8997` (add `--empty` to start without pieces). It serves the real APIs with invented data in a disposable folder and starts no coach or booking worker. Stop with Ctrl+C or POST `/api/fixture/shutdown`; the temporary data is removed on exit.
+Use the isolated `tests/preview_fixture.py` server for browser test writes. Verify the connected phone route and actual APIs separately.

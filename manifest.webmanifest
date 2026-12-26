@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Practice Room",
   "short_name": "Practice Room",
-  "description": "Your room bookings and next useful practice session.",
+  "description": "Your scores, interpretations and practice recordings.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
