@@ -7,6 +7,7 @@ on disk, runs the coach, and syncs GitHub only as a backup.
 """
 
 import json
+import studio
 import os
 import re
 import shutil
@@ -853,6 +854,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/studio":
+            return studio.dispatch(self, url, DATA, data_lock)
         if url.path == "/api/health":
             return self._json(200, {"ok": True, "app": "practice-room", "version": "academic-year-1"})
         if url.path == "/api/year":
@@ -920,6 +923,8 @@ class Handler(SimpleHTTPRequestHandler):
         allowed_origins = {PHONE_URL.rstrip("/"), f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}
         if origin and origin not in allowed_origins:
             return self._json(403, {"error": "untrusted origin"})
+        if url.path == "/api/studio":
+            return studio.dispatch(self, url, DATA, data_lock)
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 <= length <= 2_000_000:
