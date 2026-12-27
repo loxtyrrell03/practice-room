@@ -826,7 +826,7 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def do_HEAD(self):
-        if urlparse(self.path).path not in {"/", "/index.html", "/app.css", "/app.js", "/notebook-ui.js", "/studio.css", "/performance.js", "/studio.js", "/manifest.webmanifest", "/icon.svg", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"}:
+        if urlparse(self.path).path not in {"/", "/index.html", "/app.css", "/app.js", "/notebook-ui.js", "/studio.css", "/performance.js", "/reference.js", "/studio.js", "/manifest.webmanifest", "/icon.svg", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"}:
             self.send_error(404)
             return
         super().do_HEAD()
@@ -912,7 +912,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         # Personal data lives behind the explicit API; never expose the data
         # symlink, Python sources, Git metadata or directory listings as assets.
-        static = {"/", "/index.html", "/app.css", "/app.js", "/notebook-ui.js", "/studio.css", "/performance.js", "/studio.js", "/manifest.webmanifest", "/icon.svg", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"}
+        static = {"/", "/index.html", "/app.css", "/app.js", "/notebook-ui.js", "/studio.css", "/performance.js", "/reference.js", "/studio.js", "/manifest.webmanifest", "/icon.svg", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"}
         if url.path not in static:
             return self._json(404, {"error": "not found"})
         return super().do_GET()

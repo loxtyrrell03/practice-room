@@ -1,3 +1,4 @@
+import { openStudy, estimateMap } from "./reference.js?v=2";
 import {
   clamp,
   neutral,
@@ -98,12 +99,29 @@ let piano = localStorage.getItem("studio-piano") || "",
 const active = (p) => p.active !== false && p.status !== "retired";
 const byId = (id) => library.pieces.find((p) => p.id === id);
 const state = () => doc.state;
-let shared = [];
-const audio = () => [
-  ...doc.assets.filter((a) => a.format === "audio"),
-  ...shared.filter((a) => !doc.assets.some((x) => x.id === a.id)),
+let shared = [],
+  sharedClips = {};
+function clipInfo(id) {
+  const { title, profile, primary, artist } = sharedClips[id] || {};
+  return { title, profile, primary, artist, ...state().clips[id] };
+}
+function requests() {
+  return (state().referenceRequests || []).filter(
+    (r) => !audio().some((a) => clipInfo(a.id).artist === r.artist),
+  );
+}
+const audio = () =>
+  [
+    ...doc.assets.filter((a) => a.format === "audio"),
+    ...shared.filter((a) => !doc.assets.some((x) => x.id === a.id)),
+  ].sort(
+    (a, b) =>
+      Number(!!clipInfo(b.id).primary) - Number(!!clipInfo(a.id).primary),
+  );
+const scores = () => [
+  ...(state().studies || []),
+  ...doc.assets.filter((a) => a.format !== "audio"),
 ];
-const scores = () => doc.assets.filter((a) => a.format !== "audio");
 const editable = () => !!map?.notes;
 const layer = () =>
   (state().sheets[asset?.id || "blank"] ??= {
@@ -386,6 +404,7 @@ async function openWork(id, movement, where = "studio") {
     api(endpoint("project", { piece: id, movement: mv })),
     mv ? api(endpoint("project", { piece: id })) : null,
   ]);
+  sharedClips = whole?.state.clips || {};
   shared = whole?.assets.filter((a) => a.role === "reference") || [];
   piece = p;
   doc = d;
@@ -442,11 +461,16 @@ async function openWork(id, movement, where = "studio") {
   shell(where);
   render();
 }
-async function loadScore(id) {
+async function loadScore(id, report) {
   trim = null;
   review = false;
   const a = scores().find((x) => x.id === id) || scores().at(-1);
-  const m = a && (await api(endpoint("map", { id: a.id })));
+  const m = a?.ref
+    ? estimateMap(
+        report ||
+          (await api(endpoint("analysis", { id: a.ref, profile: a.profile }))),
+      )
+    : a && (await api(endpoint("map", { id: a.id })));
   asset = a;
   map = m;
   selection = [];
@@ -499,12 +523,14 @@ function scoreTabs() {
       .map((a, i) =>
         btn(
           "sheet",
-          a.format === "pdf"
-            ? "Score"
-            : a.format === "roll"
-              ? "Performance MIDI"
-              : "Notation",
-          asset === a ? "tinted" : "plain",
+          a.ref
+            ? a.name
+            : a.format === "pdf"
+              ? "Score"
+              : a.format === "roll"
+                ? "Performance MIDI"
+                : "Notation",
+          asset?.id === a.id ? "tinted" : "plain",
           a.id,
           'title="' + esc(a.name) + '"',
         ),
@@ -858,6 +884,21 @@ function panel() {
   ];
   side.innerHTML = `<div class="tabs">${tabs.map(([id, name]) => btn(id, name, tool === id ? "chosen" : "plain")).join("")}</div><div class="inside">${content}</div>`;
   if ($("curve")) bindCurve();
+  if (tool === "compare" && !blind)
+    for (const button of side.querySelectorAll('[data-act="study"]')) {
+      const id = button.dataset.id,
+        profile = clipInfo(id).profile || "solo";
+      api(endpoint("analysis-status", { id, profile, read: uid() }))
+        .then((s) => {
+          button.textContent =
+            s.status === "ready"
+              ? "Study"
+              : s.status === "running"
+                ? "Progress"
+                : "Analyse";
+        })
+        .catch(() => {});
+    }
   if ($("idea"))
     for (const id of ["idea", "question"]) {
       const field = $(id),
@@ -940,7 +981,11 @@ function versions() {
     ? [
         {
           id: "base",
-          name: map.format === "roll" ? "Imported performance" : "Score timing",
+          name: asset?.ref
+            ? "Estimated notes"
+            : map.format === "roll"
+              ? "Imported performance"
+              : "Score timing",
           edits: [],
         },
         { id: "mine", name: "My reading", edits: edits() },
@@ -951,7 +996,7 @@ function versions() {
     ...rows,
     ...audio().map((a) => ({
       ...a,
-      name: state().clips[a.id]?.title || a.name,
+      name: clipInfo(a.id).title || a.name,
     })),
   ];
 }
@@ -969,9 +1014,93 @@ function comparison() {
   const rows = versions();
   return `<div class="row"><h2>Compare</h2>${btn("blind", blind ? "Reveal" : "Hide names", "plain", "", rows.length < 2 ? "disabled" : "")}</div>
  <p>${esc(passage())}${map?.format === "pdf" && editable() && sketch().label ? " · " + esc(sketch().label) : ""}</p>
- ${(blind || rows).map((r, i) => `<div class="compare"><button class="track ${r.id === choice ? "tinted" : ""}" data-act="audition" data-id="${esc(r.id)}"><span>▶</span>${blind ? "Reading " + String.fromCharCode(65 + i) : esc(r.name)}</button>${r.role && !blind ? btn("align", "Set cue", "plain", r.id) : ""}</div>`).join("")}
+ ${(blind || rows).map((r, i) => `<div class="compare"><button class="track ${r.id === choice ? "tinted" : ""}" data-act="audition" data-id="${esc(r.id)}"><span>▶</span>${blind ? "Reading " + String.fromCharCode(65 + i) : esc(r.name)}</button>${r.role && !blind ? `<div class="trackActions">${library.analysis ? btn("study", "Study", "tinted", r.id) : ""}${btn("align", "Set cue", "plain", r.id)}</div>` : ""}</div>`).join("")}
+ ${
+   !blind
+     ? requests()
+         .map((r, i) => btn("wanted", "Add " + r.artist, "secondary", i))
+         .join("")
+     : ""
+ }
  ${!blind ? btn("reference", "+ Add reference", "plain") : ""}
  ${!blind && audio().length ? "<small>Set a start and end cue for each recording to compare this passage at its own tempo.</small>" : ""}`;
+}
+function study(id, startAt) {
+  const track = versions().find((v) => v.id === id && v.role);
+  if (!track) throw Error("Choose a recording first.");
+  const info = clipInfo(id);
+  const marker = () => (state().clips[id] ??= {});
+  openStudy({
+    api,
+    endpoint,
+    esc,
+    help,
+    keyName,
+    track,
+    profile: info.profile || "solo",
+    cue: info.movementCue,
+    location:
+      piece.movements?.find((m) => m.id === doc.movement)?.title ||
+      piece.short ||
+      piece.title,
+    initial:
+      startAt ??
+      info.cues?.[cueKey()] ??
+      (asset?.ref === id ? clip(track) : null),
+    link(start, end) {
+      const url = new URL(window.location.href);
+      url.hash = new URLSearchParams({
+        study: doc.piece,
+        movement: doc.movement,
+        source: id.slice(0, 16),
+        at: start.toFixed(3),
+        until: end.toFixed(3),
+      });
+      return url.href;
+    },
+    beats: info.beats,
+    async onProfile(profile) {
+      marker().profile = profile;
+      await save("Recording type saved");
+    },
+    async onCue(start, end) {
+      const cues = (marker().cues ??= {});
+      cues[cueKey()] = { start, end, volume: clip(track).volume ?? 100 };
+      choice = id;
+      await save("Recording cue saved");
+      panel();
+      transport();
+    },
+    async onShape(start, end, report) {
+      const studies = (state().studies ??= []);
+      const studyId = "study-" + id + "-" + report.profile;
+      if (!studies.some((s) => s.id === studyId)) {
+        studies.push({
+          id: studyId,
+          ref: id,
+          profile: report.profile,
+          format: "roll",
+          name: "Estimate · " + track.name.split(" · ")[0],
+        });
+      }
+      await loadScore(studyId, report);
+      first = Math.floor(start / 10);
+      last = Math.min(map.pages - 1, Math.ceil(end / 10) - 1);
+      page = first + 1;
+      trim = [start, end];
+      Object.assign(layer(), { first, last, trim });
+      reset();
+      choice = "mine";
+      tool = "shape";
+      pen = "select";
+      blind = null;
+      render();
+      await save("Ready to shape · choose Listen to compare with the original");
+    },
+    onClose() {
+      if (tool === "compare") panel();
+    },
+  });
 }
 function cueKey() {
   return (
@@ -985,10 +1114,15 @@ function cueKey() {
   );
 }
 function clip(v) {
-  const saved =
-    state().clips[v.id]?.cues?.[cueKey()] || state().clips[v.id]?.movementCue;
+  const info = clipInfo(v.id),
+    saved = info.cues?.[cueKey()];
   if (saved) return saved;
-  if (map?.format === "roll" && v.role) {
+  if (asset?.ref === v.id) {
+    const [start, end] = span();
+    return { start, end, volume: 100 };
+  }
+  if (info.movementCue) return info.movementCue;
+  if (!info.primary && !asset?.ref && map?.format === "roll" && v.role) {
     const [start, end] = span();
     return { start, end, volume: 100 };
   }
@@ -1230,9 +1364,10 @@ async function agenda() {
  }
  <a href="https://lox-pc.tail89d19b.ts.net:10443/" target="_blank" rel="noopener">Open Booker ↗</a>`;
 }
-async function attach(file, role) {
+async function attach(file, role, request) {
   if (!file || !file.size) throw Error("Choose a file first.");
   const { piece, movement, revision } = doc;
+  const previous = audio().map((a) => a.id);
   const url = endpoint("upload", {
     piece,
     movement,
@@ -1282,6 +1417,23 @@ async function attach(file, role) {
     } else {
       tool = "compare";
       choice = newAsset.id;
+      if (request && role === "reference") {
+        if (previous.includes(choice))
+          throw Error(
+            "This file is already in Listen. Choose a different recording.",
+          );
+        state().clips[choice] = {
+          ...state().clips[choice],
+          primary: true,
+          profile: request.kind,
+          artist: request.artist,
+          title: request.artist + " · " + newAsset.name,
+        };
+        state().referenceRequests = state().referenceRequests.filter(
+          (r) => r.artist !== request.artist,
+        );
+        await save("Reference ready");
+      }
     }
     blind = null;
     pen = "select";
@@ -1291,10 +1443,12 @@ async function attach(file, role) {
     controller = null;
   }
 }
-function importDialog(role) {
+function importDialog(role, request) {
   dialog(
-    "Add to " + (piece.short || piece.title),
-    `<label>File type${select(
+    request
+      ? "Add " + request.artist
+      : "Add to " + (piece.short || piece.title),
+    `<label ${request ? "hidden" : ""}>File type${select(
       "role",
       [
         ["score", "Score or performance MIDI"],
@@ -1305,7 +1459,7 @@ function importDialog(role) {
       "File type",
     )}</label><input id="file" type="file" required aria-label="Choose file"><small>PDF, MusicXML, MXL, MIDI or audio · up to 240 MB</small><div role="status" id="uploadStatus"></div>`,
     "Import",
-    () => attach($("file").files[0], $("role").value),
+    () => attach($("file").files[0], $("role").value, request),
   );
 }
 async function record() {
@@ -1418,7 +1572,10 @@ async function act(b) {
     else modal.close();
     return;
   }
-  if (k === "dismiss") return;
+  if (k === "dismiss") {
+    $("helpPopover").hidden = true;
+    return;
+  }
   if (uploading || loading) return;
   if (
     [
@@ -1428,6 +1585,8 @@ async function act(b) {
       "import",
       "take",
       "reference",
+      "wanted",
+      "study",
       "useIdea",
       "pin",
       "next",
@@ -1597,6 +1756,8 @@ async function act(b) {
     return;
   }
   if (conflict) throw Error("Resolve the unsaved local draft before editing.");
+  if (k === "wanted") return importDialog("reference", requests()[Number(id)]);
+  if (k === "study") return study(id);
   if (k === "import" || k === "reference" || k === "take")
     return importDialog(k === "import" ? "score" : k);
   if (k === "files")
@@ -1605,7 +1766,7 @@ async function act(b) {
       scores()
         .map(
           (a) =>
-            `<div class="row"><button data-act="sheet" data-id="${esc(a.id)}" class="plain">${esc(a.name)}</button><a href="${endpoint("download", { id: a.id })}" download>Original</a></div>`,
+            `<div class="row"><button data-act="sheet" data-id="${esc(a.id)}" class="plain">${esc(a.name)}</button>${a.ref ? "<small>Estimate</small>" : `<a href="${endpoint("download", { id: a.id })}" download>Original</a>`}</div>`,
         )
         .join("") +
         btn("print", "Print current page", "secondary") +
@@ -2044,7 +2205,11 @@ document.onmouseout = (e) => {
 };
 document.onkeydown = (e) => {
   if (e.key === "Escape") {
-    $("helpPopover").hidden = true;
+    if (!$("helpPopover").hidden) {
+      e.preventDefault();
+      $("helpPopover").hidden = true;
+      return;
+    }
     halt();
   }
 };
@@ -2063,7 +2228,40 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = true;
   }
 });
-home().catch((e) => fail(e, home));
+// Open only an existing project and attached reference. A link never starts a job or playback.
+async function entry() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const key = q.get("study") || q.get("listen");
+  if (!key) return home();
+  await loadIndex();
+  const work = byId(key),
+    mv = q.get("movement") || "";
+  if (
+    !work ||
+    !active(work) ||
+    (mv && !work.movements?.some((m) => m.id === mv))
+  )
+    return home();
+  await openWork(key, mv);
+  if (conflict || modal.open) return;
+  tool = "compare";
+  panel();
+  if (!q.has("study")) return;
+  const prefix = q.get("source");
+  const ref = audio().find((a) =>
+    prefix ? a.id.startsWith(prefix) : clipInfo(a.id).primary,
+  );
+  if (!ref) return tell("That recording is not attached here.", true);
+  const start = Number(q.get("at")),
+    end = Number(q.get("until"));
+  study(
+    ref.id,
+    q.has("at") && Number.isFinite(start)
+      ? { start, end: Number.isFinite(end) && end > start ? end : null }
+      : null,
+  );
+}
+entry().catch((e) => fail(e, home));
 
 // A scan has no machine-readable pitches. A sketch contains only notes
 // explicitly entered by the pianist. Each page keeps a separate time grid.
