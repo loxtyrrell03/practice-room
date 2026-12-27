@@ -125,6 +125,8 @@ $script:fixtureMeta=[pscustomobject]@{
 function Invoke-RestMethod {
   param($Uri,$TimeoutSec)
   if ($Uri -like '*/api/meta') {return $script:fixtureMeta}
+  if ($Uri -like '*/api/studio?op=index') {return [pscustomobject]@{analysis=$true}}
+  if ($Uri -like '*/api/studio?op=analysis-busy') {return [pscustomobject]@{busy=[bool]$script:extracting}}
   if ($Uri -like '*/api/sessions') {return [pscustomobject]@{sessions=@()}}
   throw 'Unexpected fixture request'
 }
@@ -132,6 +134,11 @@ $failure=$null
 try {Assert-PlannerIdle} catch {$failure=$_}
 Assert-True ($failure -like '*Practice coach is active*') 'Archived processing was treated as idle'
 $script:fixtureMeta.practiceLogs.processingTotal=0
+$script:extracting=$true
+$failure=$null
+try {Assert-PlannerIdle} catch {$failure=$_}
+Assert-True ($failure -like '*performance analysis is active*') 'Active recording analysis was treated as idle'
+$script:extracting=$false
 Assert-PlannerIdle
 $script:fixtureMeta.practiceLogs=[pscustomobject]@{counts=[pscustomobject]@{processing=1}}
 $failure=$null

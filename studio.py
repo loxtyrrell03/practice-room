@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from practice_logs import atomic_write_json
+import reference_jobs
 
 ROOT = Path(os.environ.get("PRACTICE_STUDIO_ROOT", Path(os.environ["PRACTICE_DATA_ROOT"])/"studio"
                  if "PRACTICE_DATA_ROOT" in os.environ else Path.home()/"Documents"/"Practice Room Studio"))
@@ -217,6 +218,13 @@ def pdf_page(src, page):
     return result.stdout
 
 
+def analysis_source(key, profile):
+    src = asset(key)
+    if src.suffix not in AUDIO:
+        raise ValueError("Select a recording.")
+    return src, reference_jobs.target_for(ROOT, src, profile)
+
+
 def dispatch(h, url, data, lock):
     try:
         q = {k:v[0] for k,v in parse_qs(url.query).items()}
@@ -235,7 +243,17 @@ def dispatch(h, url, data, lock):
                                       assets=[a["format"] for a in p["assets"]], files=[dict(id=a["id"],format=a["format"]) for a in p["assets"]], revision=p["revision"])
                 config = preferences()
                 return h._json(200,dict(pieces=pieces,dates=year["deadlines"],projects=docs,
+                    analysis=(ROOT/"analysis.json").is_file(),
                     samples=bool(config.get("samples")),pianos=list(config.get("pianos",{}))))
+            if op == "analysis-busy":
+                return h._json(200, dict(busy=reference_jobs.busy()))
+            if op in ("analysis-status", "analysis"):
+                _, target = analysis_source(q["id"], q["profile"])
+                if op == "analysis-status":
+                    return h._json(200, reference_jobs.status(target))
+                if not target.is_file():
+                    raise ValueError("Analyse this performance first.")
+                return send(h,target.open("rb"),"application/json")
             if op=="project":
                 return h._json(200,project(q["piece"],q.get("movement","")))
             if op=="sample":
@@ -264,6 +282,10 @@ def dispatch(h, url, data, lock):
             if not 0<length<=2_000_000:
                 raise ValueError("Save a smaller passage.")
             body=json.loads(h.rfile.read(length))
+            if op in ("analyse", "cancel-analysis"):
+                src, target = analysis_source(body["id"], body["profile"])
+                return h._json(200, reference_jobs.cancel(target) if op == "cancel-analysis"
+                               else reference_jobs.start(ROOT, src, body["profile"]))
             if op=="fingerings":
                 return h._json(200, propose(body))
             if op=="save" and isinstance(body["state"],dict):

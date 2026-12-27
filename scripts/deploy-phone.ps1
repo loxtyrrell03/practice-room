@@ -34,6 +34,12 @@ function Assert-PlannerIdle {
     throw 'Planner activity could not be established; defer deployment.'
   }
   if ($meta.coachRunning -or $meta.coachQueue.pending -or $meta.coachQueue.processing -or $logProcessing) { throw 'Practice coach is active; defer deployment.' }
+  $studio = Invoke-RestMethod 'http://127.0.0.1:8977/api/studio?op=index' -TimeoutSec 5
+  if ($null -ne $studio.analysis) {
+    $analysis = Invoke-RestMethod 'http://127.0.0.1:8977/api/studio?op=analysis-busy' -TimeoutSec 4
+    if ($null -eq $analysis.busy) { throw 'Analysis worker status is unavailable.' }
+  }
+  if ($null -ne $studio.analysis -and $analysis.busy) { throw 'A performance analysis is active. Defer deployment.' }
   $sessions = Invoke-RestMethod 'http://127.0.0.1:8977/api/sessions' -TimeoutSec 3
   if ($null -eq $sessions.sessions) { throw 'Practice session state could not be established; defer deployment.' }
   if (@($sessions.sessions.blocks | Where-Object {$_.status -eq 'active'}).Count) { throw 'A practice timer is active; defer deployment.' }
